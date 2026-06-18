@@ -136,7 +136,7 @@ These stories **create** the documents and decisions that implementation stories
 ### US-K06 — Hardware baseline and connector plan
 
 **As a** hardware lead,  
-**I want** a hardware baseline with BOM, **inter-module CAN** pinout, termination, and cable limits,  
+**I want** a hardware baseline with BOM (bill of materials), **inter-module CAN** pinout, termination, and cable limits,  
 **So that** bench and pit builds use one electrical design.
 
 **Acceptance criteria:**
@@ -183,7 +183,7 @@ These stories **create** the documents and decisions that implementation stories
 ### US-K09 — Architecture decision records
 
 **As an** architect,  
-**I want** major choices recorded as ADRs with context, decision, and consequences,  
+**I want** major choices recorded as ADRs (Architecture Decision Record) with context, decision, and consequences,  
 **So that** future team members know why `<transport>`, `<frame_size>`, or `<host>` were chosen.
 
 **Acceptance criteria:**
@@ -199,7 +199,7 @@ These stories **create** the documents and decisions that implementation stories
 
 **As a** firmware developer,  
 **I want** diagrams for discovery, assignment, polling, and failure recovery,  
-**So that** master and slave FSMs are implemented against the same picture.
+**So that** master and slave FSMs (Finite State Machine) are implemented against the same picture.
 
 **Acceptance criteria:**
 
