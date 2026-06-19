@@ -9,6 +9,31 @@ Stories use **abstract placeholders** (`<name>`, `0x<addr>`, `<n>`, etc.) so the
 
 **Story prefixes:** `US-K*` = foundation (specs, repo, process — do these first); `US-D*` … `US-C*` = product/runtime behavior; `US-M*` = mechanical structure and mounting.
 
+**Transport phases:** **v1 (first phase)** uses **I2C** on the inter-module harness. **CAN bus** is deferred to a later iteration; see [Epic: Inter-module transport — CAN _(deferred)_](#epic-inter-module-transport--can-deferred).
+
+## Epic summary
+
+| Epic | Stories | Purpose |
+| ---- | ------- | ------- |
+| **[Foundation — specifications](#epic-foundation--specifications-produce-before-coding)** | `US-K01`–`K12`, `K26`–`K27` (14) | Frozen specs: protocol, transport API, hardware baseline, mechanical & intra-module wiring — **produce before coding** |
+| **[Foundation — project and process](#epic-foundation--project-and-process)** | `US-K13`–`K19` (7) | Repo layout, build envs, contributing, gates, checklists, story catalog |
+| **[Foundation — bench and procurement](#epic-foundation--bench-and-procurement)** | `US-K20`–`K23` (4) | BOM, bench tools, reference schematic, UUID provisioning |
+| **[Foundation — host integration decisions](#epic-foundation--host-integration-decisions)** | `US-K24`–`K25` (2) | How events reach the sim; debug output format |
+| **[Discovery and addressing](#epic-discovery-and-addressing)** | `US-D01`–`D11` (11) | Module detection, UUID/address assignment, hot-plug, registry |
+| **[Input events](#epic-input-events)** | `US-I01`–`I10` (10) | Buttons, encoders, axes, intra-module panel I/O, event buffering |
+| **[Multi-module reliability](#epic-multi-module-reliability)** | `US-R01`–`R06` (6) | Fair polling, fault isolation, long-run stability, I2C recovery, scale |
+| **[Outputs and host integration](#epic-outputs-and-host-integration)** | `US-O01`–`O08` (8) | LED/display/servo outputs; Mobiflight path; single USB to PC |
+| **[Firmware update and bootloader](#epic-firmware-update-and-bootloader)** | `US-F01`–`F03` (3) | Over-I2C updates, version prompts, forced bootloader entry |
+| **[Inter-module transport (I2C)](#epic-inter-module-transport-i2c)** | `US-T01`–`T03` (3) | Transport abstraction, sim mock, hardware I2C bring-up |
+| **[Hardware and manufacturing](#epic-hardware-and-manufacturing)** | `US-H01`–`H09` (9) | I2C harness, protection, power budget, PCBs, intra-module cables |
+| **[Mechanical structure and mounting](#epic-mechanical-structure-and-mounting)** | `US-M01`–`M13` (13) | Module boxes, panel slots, CAD, mounting, blank panels |
+| **[Software quality and tooling](#epic-software-quality-and-tooling)** | `US-S01`–`S04` (4) | Unit tests, bus capture, inventory utility, mapping backup |
+| **[Documentation and product](#epic-documentation-and-product)** | `US-P01`–`P05` (5) | Quick start, troubleshooting, sim matrix, community spec, factory test |
+| **[Safety and compliance](#epic-safety-and-compliance-product-phase)** | `US-C01`–`C02` (2) | ESD protection, burn-in _(product phase)_ |
+| **[Inter-module transport — CAN _(deferred)_](#epic-inter-module-transport--can-deferred)** | — | CAN transceiver, termination, bus-off recovery — **later iteration** |
+
+**Recommended order:** Foundation epics first (see [Story dependency](#story-dependency-recommended-order)), then transport + hardware in parallel with mechanical, then discovery/input/output stories.
+
 ---
 
 ## Nomenclature
@@ -17,18 +42,18 @@ Use these terms consistently in all stories, specs, and CAD. Do **not** use _pan
 
 | Term              | Definition                                                                                                                                                                           | Bus / firmware                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| **Module**        | Physical box (also **module box**, **module rack**) containing one **slave board** and `<n_slots>` **module slots**. One module = one `uuid=<uuid>`, one logical `node_id=0x<addr>`. | Discovered and polled on the **inter-module CAN bus**              |
+| **Module**        | Physical box (also **module box**, **module rack**) containing one **slave board** and `<n_slots>` **module slots**. One module = one `uuid=<uuid>`, one logical `node_id=0x<addr>`. | Discovered and polled on the **inter-module I2C bus** (v1)         |
 | **Panel**         | Removable **face** installed in a single **module slot**. Holds one or more I/O components (buttons, encoders, LEDs, …).                                                             | No bus address; I/O wired electrically to the module’s slave board |
 | **Module slot**   | One bay position **inside a module** where a panel mounts (live panel or blank).                                                                                                     | —                                                                  |
 | **Cockpit frame** | Optional larger structure that mounts one or more **modules** in the sim pit (desk, overhead, pedestal).                                                                             | —                                                                  |
 
 **Wiring domains:**
 
-- **Inter-module** — **CAN bus** on harness from master to each module rear `<connector>`: `<V_bus>`, GND, `CAN_H`, `CAN_L`. Standard for all cable lengths in v1 (short bench runs and longer pit harnesses).
+- **Inter-module** — **I2C bus** on harness from master to each module rear `<connector>`: `<V_bus>`, GND, `SDA`, `SCL`. Standard for v1 (short bench runs; longer pit harnesses within documented `<L_max>` at `<f_i2c>`). CAN replaces I2C in a later iteration for higher node counts and longer runs.
 - **Intra-module** — **flat cables** from slave board to each seated panel. Electrical I/O only (power, GPIO, shift-register lines, etc.); **no application comm protocol** between slave and panels in v1.
 
 ```text
-Master ──CAN bus (RJ45 harness)──► Module box (slave board + CAN transceiver)
+Master ──I2C bus (RJ45 harness)──► Module box (slave board, I2C slave / mux channel)
                                     ├── flat cable ──► Panel (slot 1) [I/O wiring]
                                     ├── flat cable ──► Panel (slot 2) [I/O wiring]
                                     └── (empty slot) ──► Blank / filler panel
@@ -90,14 +115,14 @@ These stories **create** the documents and decisions that implementation stories
 ### US-K03 — Transport API specification
 
 **As a** firmware developer,  
-**I want** a transport layer API that wraps **inter-module CAN** and allows a **simulated/mock** backend for development,  
-**So that** application protocol code does not depend on MCP2515 register details or SimulIDE quirks.
+**I want** a transport layer API that wraps **inter-module I2C** and allows a **simulated/mock** backend for development,  
+**So that** application protocol code does not depend on MCU TWI register details or SimulIDE quirks.
 
 **Acceptance criteria:**
 
 - API lists init, send, receive, probe, reset, timeouts, and error codes
-- Document states master-initiated rules, slave buffering expectations, and mapping from logical `node_id=0x<addr>` to `<can_id>`
-- Hardware backend: CAN controller + transceiver; sim backend: documented mock with same frame contract
+- Document states master-initiated rules, slave buffering expectations, and mapping from logical `node_id=0x<addr>` to `<i2c_addr>`
+- Hardware backend: MCU I2C (master/slave) or documented mux (e.g. `<i2c_mux>`); sim backend: documented mock with same frame contract
 
 **Milestone:** ? | **Priority:** ?
 
@@ -136,14 +161,14 @@ These stories **create** the documents and decisions that implementation stories
 ### US-K06 — Hardware baseline and connector plan
 
 **As a** hardware lead,  
-**I want** a hardware baseline with BOM (bill of materials), **inter-module CAN** pinout, termination, and cable limits,  
+**I want** a hardware baseline with BOM (bill of materials), **inter-module I2C** pinout, pull-ups, and cable limits,  
 **So that** bench and pit builds use one electrical design.
 
 **Acceptance criteria:**
 
-- `<connector>` (e.g. RJ45) pinout: `<V_bus>`, GND, `CAN_H`, `CAN_L`; `<R_term>` termination at bus ends; transceiver part numbers documented
-- Bit rate `<f_can>`, max cable `<L_max>`, max modules `<n_max>` documented for v1
-- Each module and master include CAN controller (e.g. MCP2515) + transceiver (e.g. SN65HVD230)
+- `<connector>` (e.g. RJ45) pinout: `<V_bus>`, GND, `SDA`, `SCL`; `<R_pullup>` on SDA/SCL documented (master end and/or distributed per topology); optional `<i2c_mux>` part numbers if used
+- Clock rate `<f_i2c>`, max cable `<L_max>`, max modules `<n_max>` documented for v1
+- Each module and master include I2C-capable MCU (or documented mux channel assignment); no CAN transceiver required in v1
 
 **Milestone:** ? | **Priority:** ?
 
@@ -172,7 +197,7 @@ These stories **create** the documents and decisions that implementation stories
 
 **Acceptance criteria:**
 
-- One timing table: `<T_poll>`, `<T_discover>`, `<T_retry>`, `<n_fail_max>`, CAN bus-off recovery `<T_recovery>`
+- One timing table: `<T_poll>`, `<T_discover>`, `<T_retry>`, `<n_fail_max>`, I2C bus-stuck recovery `<T_recovery>`
 - Sim/mock transport profile deltas documented separately (US-K11)
 - One error code table with meanings and recovery behavior
 
@@ -188,7 +213,7 @@ These stories **create** the documents and decisions that implementation stories
 
 **Acceptance criteria:**
 
-- ADR template exists; at minimum ADRs for **CAN as inter-module transport**, frame size, UUID scheme, host integration approach
+- ADR template exists; at minimum ADRs for **I2C as v1 inter-module transport**, frame size, UUID scheme, host integration approach; separate ADR planned for **CAN migration** when scoped
 - New ADR required for breaking protocol or hardware baseline changes
 
 **Milestone:** ? | **Priority:** ?
@@ -213,13 +238,13 @@ These stories **create** the documents and decisions that implementation stories
 ### US-K11 — SimulIDE / simulation transport profile
 
 **As a** firmware developer,  
-**I want** sim-specific **mock CAN transport** behavior documented separately from hardware CAN,  
+**I want** sim-specific **mock I2C transport** behavior documented separately from hardware I2C,  
 **So that** sim quirks never change the application protocol spec.
 
 **Acceptance criteria:**
 
 - Profile doc lists mock timing, frame delivery semantics, delays `<T_sim_*>` , fixed UUID slots for `<n_sim_slaves>` if needed
-- Application frames identical to hardware CAN path; no alternate protocol on sim
+- Application frames identical to hardware I2C path; no alternate protocol on sim
 
 **Milestone:** ? | **Priority:** ?
 
@@ -396,7 +421,7 @@ These stories **create** the documents and decisions that implementation stories
 
 **Acceptance criteria:**
 
-- Checklist of required vs recommended equipment; CAN bus analyzer or logic analyzer on `CAN_H`/`CAN_L` noted for inter-module validation
+- Checklist of required vs recommended equipment; logic analyzer on `SDA`/`SCL` noted for inter-module validation
 
 **Milestone:** ? | **Priority:** ?
 
@@ -405,7 +430,7 @@ These stories **create** the documents and decisions that implementation stories
 ### US-K22 — Reference prototype schematic
 
 **As a** hardware lead,  
-**I want** a buildable schematic for the first `<module_type>` slave (CAN transceiver) and master CAN bench wiring,  
+**I want** a buildable schematic for the first `<module_type>` slave (I2C slave / mux) and master I2C bench wiring,  
 **So that** software and hardware tracks converge on one reference design.
 
 **Acceptance criteria:**
@@ -830,15 +855,15 @@ These stories **create** the documents and decisions that implementation stories
 
 ---
 
-### US-R05 — CAN bus recovery after fault
+### US-R05 — I2C bus recovery after fault
 
 **As a** firmware developer,  
-**I want** the master to recover when the **CAN bus** errors or a node enters bus-off,  
+**I want** the master to recover when the **I2C bus** hangs or a slave stops responding (NACK, clock stretch timeout, stuck SDA),  
 **So that** a single fault does not require power cycling the whole cockpit.
 
 **Acceptance criteria:**
 
-- After timeout or error-passive condition: documented recovery (controller reset, bus-off recovery); normal polling resumes within `<T_recovery>`
+- After timeout or bus-stuck condition: documented recovery (bus clear / clock pulse sequence, peripheral reset); normal polling resumes within `<T_recovery>`
 
 **Milestone:** ? | **Priority:** ?
 
@@ -852,7 +877,7 @@ These stories **create** the documents and decisions that implementation stories
 
 **Acceptance criteria:**
 
-- Documented max `<n_max>` at CAN cable length `<L_max>`, bit rate `<f_can>`, and poll rate `<f_poll>`
+- Documented max `<n_max>` at I2C cable length `<L_max>`, clock rate `<f_i2c>`, and poll rate `<f_poll>`
 - Worst-case latency `<T_worst>` computed or measured
 
 **Milestone:** ? | **Priority:** ?
@@ -977,10 +1002,10 @@ These stories **create** the documents and decisions that implementation stories
 
 ## Epic: Firmware update and bootloader
 
-### US-F01 — Over-the-CAN-bus firmware update
+### US-F01 — Over-the-I2C-bus firmware update
 
 **As an** end user,  
-**I want** module firmware updated from the master over the **inter-module CAN bus** without opening enclosures or using a separate programmer,  
+**I want** module firmware updated from the master over the **inter-module I2C bus** without opening enclosures or using a separate programmer,  
 **So that** bug fixes reach installed cockpits easily.
 
 **Acceptance criteria:**
@@ -1020,48 +1045,48 @@ These stories **create** the documents and decisions that implementation stories
 
 ---
 
-## Epic: Inter-module transport (CAN)
+## Epic: Inter-module transport (I2C)
 
-Inter-module communication uses **CAN bus** on the module harness for all v1 builds. Intra-module panel wiring is out of scope for this epic.
+Inter-module communication uses **I2C** on the module harness for all v1 builds. Intra-module panel wiring is out of scope for this epic. CAN bus transport is deferred — see [CAN _(deferred)_](#epic-inter-module-transport--can-deferred).
 
-### US-T01 — Transport abstraction over CAN
+### US-T01 — Transport abstraction over I2C
 
 **As a** firmware developer,  
-**I want** application protocol code independent of CAN controller hardware and sim mock details,  
-**So that** discovery and events are tested in sim before MCP2515 boards are wired.
+**I want** application protocol code independent of MCU I2C hardware and sim mock details,  
+**So that** discovery and events are tested in sim before slave boards are wired.
 
 **Acceptance criteria:**
 
-- Same `<frame_size>`-byte application frames on hardware CAN and sim mock; only transport backend implements send/receive
+- Same `<frame_size>`-byte application frames on hardware I2C and sim mock; only transport backend implements send/receive
 
 **Milestone:** ? | **Priority:** ?
 
 ---
 
-### US-T02 — Simulated CAN bus for development
+### US-T02 — Simulated I2C bus for development
 
 **As a** firmware developer,  
-**I want** to run master and slave in simulation with a **mock CAN transport** distinct from hardware timing,  
-**So that** protocol logic progresses before transceivers exist.
+**I want** to run master and slave in simulation with a **mock I2C transport** distinct from hardware timing,  
+**So that** protocol logic progresses before physical harness exists.
 
 **Acceptance criteria:**
 
-- Sim quirks (delivery delays, dropped frames) live in mock profile only; application frames unchanged vs hardware
+- Sim quirks (delivery delays, dropped frames, NACK injection) live in mock profile only; application frames unchanged vs hardware
 
 **Milestone:** ? | **Priority:** ?
 
 ---
 
-### US-T03 — Inter-module CAN on hardware
+### US-T03 — Inter-module I2C on hardware
 
 **As a** hardware lead,  
-**I want** master and every module box on a real **CAN bus** (controller + transceiver + harness),  
-**So that** inter-module comm works on short bench cables and longer pit runs with one standard.
+**I want** master and every module box on a real **I2C bus** (MCU TWI + harness, optional mux),  
+**So that** inter-module comm works on short bench cables and documented pit runs with one standard.
 
 **Acceptance criteria:**
 
-- Discovery and event scenarios pass on physical CAN at `<f_can>` for cable lengths from `<L_min>` through `<L_max>`
-- Termination `<R_term>`, cabling, and transceiver BOM documented; matches US-K06 pinout
+- Discovery and event scenarios pass on physical I2C at `<f_i2c>` for cable lengths from `<L_min>` through `<L_max>`
+- Pull-ups `<R_pullup>`, cabling, and slave/mux BOM documented; matches US-K06 pinout
 
 **Milestone:** ? | **Priority:** ?
 
@@ -1069,29 +1094,29 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 
 ## Epic: Hardware and manufacturing
 
-### US-H01 — Standard CAN bus harness
+### US-H01 — Standard I2C bus harness
 
 **As a** hardware lead,  
-**I want** a documented `<connector>` pinout for `<V_bus>`, GND, `CAN_H`, `CAN_L`,  
+**I want** a documented `<connector>` pinout for `<V_bus>`, GND, `SDA`, `SCL`,  
 **So that** inter-module harnesses are repeatable across builds.
 
 **Acceptance criteria:**
 
-- Pinout doc matches built cables; `<R_term>` at bus ends; twisted pair for CAN; daisy-chain topology documented
+- Pinout doc matches built cables; `<R_pullup>` placement documented; twisted or shielded pair for SDA/SCL recommended; daisy-chain topology documented
 
 **Milestone:** ? | **Priority:** ?
 
 ---
 
-### US-H02 — Hot-plug electrical protection on CAN
+### US-H02 — Hot-plug electrical protection on I2C
 
 **As a** hardware lead,  
-**I want** ESD/TVS and optional series resistors on `CAN_H`/`CAN_L` at **module** inter-module `<connector>` entry,  
-**So that** hot-plugging a **module box** while powered does not damage transceivers.
+**I want** ESD/TVS and optional series resistors on `SDA`/`SCL` at **module** inter-module `<connector>` entry,  
+**So that** hot-plugging a **module box** while powered does not damage MCUs or pull-up networks.
 
 **Acceptance criteria:**
 
-- Built module matches protection schematic; no transceiver latch-up on documented hot-plug procedure
+- Built module matches protection schematic; no MCU latch-up on documented hot-plug procedure
 
 **Milestone:** ? | **Priority:** ?
 
@@ -1114,26 +1139,26 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 ### US-H04 — Production slave PCB
 
 **As a** manufacturer,  
-**I want** a production PCB with `<mcu_prod>`, **CAN transceiver**, and fixed peripherals,  
-**So that** modules are cost-effective and consistent on the CAN bus.
+**I want** a production PCB with `<mcu_prod>`, **I2C slave interface** (and optional `<i2c_mux>`), and fixed peripherals,  
+**So that** modules are cost-effective and consistent on the I2C bus.
 
 **Acceptance criteria:**
 
-- PCB matches BOM; passes same user stories as prototype on CAN at `<f_can>`
+- PCB matches BOM; passes same user stories as prototype on I2C at `<f_i2c>`
 
 **Milestone:** ? | **Priority:** ?
 
 ---
 
-### US-H05 — Master CAN interface board
+### US-H05 — Master I2C interface board
 
 **As a** hardware lead,  
-**I want** a master shield or backplane with **CAN controller + transceiver**, bus `<connector>`s, termination, and power distribution,  
+**I want** a master shield or backplane with **I2C master** (MCU TWI or documented mux), bus `<connector>`s, pull-ups, and power distribution,  
 **So that** bench and pit wiring is clean.
 
 **Acceptance criteria:**
 
-- Mega + shield exposes `<n>` CAN bus ports; termination selectable per documented topology
+- Mega + shield exposes `<n>` I2C bus segments or mux channels; pull-up placement selectable per documented topology
 
 **Milestone:** ? | **Priority:** ?
 
@@ -1184,18 +1209,36 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 
 ---
 
-### US-H09 — CAN bus termination
+### US-H09 — I2C pull-up network
 
 **As a** hardware lead,  
-**I want** exactly two `<R_term>` terminators on each CAN bus segment (typically master end and last module),  
-**So that** signal integrity is maintained at `<f_can>` across `<L_max>`.
+**I want** documented `<R_pullup>` values and placement for SDA/SCL on each I2C segment (typically master end and/or per-module as required),  
+**So that** signal integrity is maintained at `<f_i2c>` across `<L_max>` with `<n_max>` slaves.
 
 **Acceptance criteria:**
 
-- Termination placement documented; optional switch/jumper for bench short-bus testing
-- Verified eye pattern or error-free frames at max length `<L_max>` (or documented test result)
+- Pull-up placement and equivalent bus capacitance budget documented; optional switch/jumper for bench short-bus testing
+- Verified error-free frames at max length `<L_max>` and max module count `<n_max>` (or documented test result)
 
 **Milestone:** ? | **Priority:** ?
+
+---
+
+## Epic: Inter-module transport — CAN _(deferred)_
+
+> **Status:** Out of scope for v1. Planned for a later iteration when node count, cable length, or noise immunity exceed I2C limits documented in US-K06 / US-R06. Application protocol (US-K02) and transport API (US-K03) should remain backend-swappable so CAN can replace I2C without rewriting discovery or event logic.
+
+When scoped, expect new or revised stories covering:
+
+| Area | Deferred work (indicative) |
+| ---- | -------------------------- |
+| Transport | CAN controller + transceiver backend; mapping `node_id` → `<can_id>`; mock CAN sim profile |
+| Hardware | `CAN_H`/`CAN_L` harness pinout; `<R_term>` termination; MCP2515-class BOM; master CAN shield |
+| Reliability | Bus-off recovery; longer `<L_max>` at `<f_can>`; higher `<n_max>` |
+| Firmware update | Over-the-CAN-bus update path (successor to US-F01) |
+| ADR | Migration path from I2C v1 harness to CAN (connector reuse, dual-stack period, or break) |
+
+**Milestone:** CAN phase | **Priority:** deferred
 
 ---
 
@@ -1411,7 +1454,7 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 ### US-S02 — Bus capture validation
 
 **As an** integration tester,  
-**I want** to verify **CAN bus** transactions with a bus analyzer or logic analyzer against protocol spec,  
+**I want** to verify **I2C bus** transactions with a logic analyzer against protocol spec,  
 **So that** timing and framing match documentation.
 
 **Acceptance criteria:**
@@ -1558,7 +1601,7 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 | ------------------------------- | -------------------------------------------------------------- |
 | `<name>`                        | Module human-readable name from capability                     |
 | `<uuid>`                        | 4-byte unique module identifier                                |
-| `0x<addr>`                      | Logical node ID assigned to a module (maps to `<can_id>`)      |
+| `0x<addr>`                      | Logical node ID assigned to a module (maps to `<i2c_addr>` in v1) |
 | `0x<broadcast_addr>`            | Unassigned / broadcast listen address                          |
 | `<addr_min>` … `<addr_max>`     | Allowed assigned address range                                 |
 | `<index>`                       | Input or output index within module                            |
@@ -1567,11 +1610,15 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 | `<f_poll>`                      | Poll frequency                                                 |
 | `<msg_*>`                       | Protocol message type (defined in US-K02 artifact)             |
 | `<module_type_*>`               | Module type from UUID byte 0                                   |
-| `<transport>`                   | Inter-module physical layer — **CAN bus** in v1                |
-| `<f_can>`                       | CAN bit rate (e.g. 125 kbps, 500 kbps)                         |
-| `<can_id>`                      | CAN arbitration ID for a frame                                 |
-| `<R_term>`                      | CAN bus termination resistance (typically 120 Ω)               |
-| `<L_min>`, `<L_max>`            | Min / max inter-module CAN harness length                      |
+| `<transport>`                   | Inter-module physical layer — **I2C** in v1; **CAN** deferred  |
+| `<f_i2c>`                       | I2C clock rate (e.g. 100 kHz, 400 kHz)                         |
+| `<i2c_addr>`                    | 7-bit I2C address for a module (or mux channel + sub-address) |
+| `<i2c_mux>`                     | Optional I2C multiplexer (e.g. TCA9548) when address space or fan-out requires it |
+| `<R_pullup>`                    | I2C pull-up resistance on SDA/SCL (typically 2.2–10 kΩ, topology-dependent) |
+| `<L_min>`, `<L_max>`            | Min / max inter-module I2C harness length                      |
+| `<f_can>`                       | _(Deferred)_ CAN bit rate for future CAN iteration           |
+| `<can_id>`                      | _(Deferred)_ CAN arbitration ID for a frame                    |
+| `<R_term>`                      | _(Deferred)_ CAN bus termination resistance (typically 120 Ω)  |
 | `<sim>`                         | Flight simulator name                                          |
 | `<artifact_*>`                  | Named deliverable (spec PDF, ADR, BOM file, …)                 |
 | `<change_process>`              | How to change frozen spec (ADR + version bump)                 |
@@ -1653,7 +1700,7 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 | US-R02 | Isolated failure of one module                     |
 | US-R03 | Long-run bus stability                             |
 | US-R04 | Unique factory identity                            |
-| US-R05 | CAN bus recovery after fault                       |
+| US-R05 | I2C bus recovery after fault                       |
 | US-R06 | Scale to many modules                              |
 | US-O01 | LED control from master                            |
 | US-O02 | Display output                                     |
@@ -1663,21 +1710,21 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 | US-O06 | Simulator-driven outputs                           |
 | US-O07 | Single USB connection to PC                        |
 | US-O08 | Automatic Mobiflight device map update             |
-| US-F01 | Over-the-CAN-bus firmware update                   |
+| US-F01 | Over-the-I2C-bus firmware update                   |
 | US-F02 | Version-driven update prompt                       |
 | US-F03 | Forced bootloader entry                            |
-| US-T01 | Transport abstraction over CAN                     |
-| US-T02 | Simulated CAN bus for development                  |
-| US-T03 | Inter-module CAN on hardware                       |
-| US-H01 | Standard CAN bus harness                           |
-| US-H02 | Hot-plug electrical protection on CAN              |
+| US-T01 | Transport abstraction over I2C                     |
+| US-T02 | Simulated I2C bus for development                  |
+| US-T03 | Inter-module I2C on hardware                       |
+| US-H01 | Standard I2C bus harness                           |
+| US-H02 | Hot-plug electrical protection on I2C              |
 | US-H03 | Power budget for N modules                         |
 | US-H04 | Production slave PCB                               |
-| US-H05 | Master CAN interface board                         |
+| US-H05 | Master I2C interface board                         |
 | US-H06 | Module box labeling                                |
 | US-H07 | Intra-module flat cable harness                    |
 | US-H08 | Direct-wiring exceptions on panels                 |
-| US-H09 | CAN bus termination                                |
+| US-H09 | I2C pull-up network                                |
 | US-M01 | Module box chassis with panel slots                |
 | US-M02 | Add and remove panels in module slots              |
 | US-M03 | Standard panel-to-module-slot interface            |
@@ -1708,7 +1755,7 @@ Inter-module communication uses **CAN bus** on the module harness for all v1 bui
 ## Story dependency (recommended order)
 
 ```text
-US-K01 scope > US-K06 CAN hardware baseline > US-K26 mechanical + US-K27 intra-module wiring
+US-K01 scope > US-K06 I2C hardware baseline > US-K26 mechanical + US-K27 intra-module wiring
     > US-K02 protocol > US-K03/K04/K08 transport & EEPROM
     > US-K05/K09/K10 architecture & ADRs > US-K13–K18 repo & process
     > US-K14 build > US-T03/M01 module box prototype (parallel)
@@ -1725,10 +1772,10 @@ Foundation stories **produce** artifacts (`protocol-spec`, `hardware-baseline`, 
 | ------ | ------------------------------------------ |
 | US-K01 | product-scope                              |
 | US-K02 | protocol-spec                              |
-| US-K03 | transport-api (CAN + sim mock)             |
+| US-K03 | transport-api (I2C + sim mock)             |
 | US-K04 | eeprom-layout                              |
 | US-K05 | software-architecture                      |
-| US-K06 | hardware-baseline, CAN connector plan      |
+| US-K06 | hardware-baseline, I2C connector plan      |
 | US-K26 | mechanical-mounting-spec, CAD templates    |
 | US-K27 | intra-module-wiring-spec (electrical only) |
 | US-K09 | architecture-decisions (ADRs)              |
