@@ -1,2 +1,11 @@
+# Documentation
 docs/references/arduino-i2c.md
 docs/references/img/I2C.png
+
+# Build
+build/*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
