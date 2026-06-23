@@ -1,0 +1,3 @@
+[submodule "hardware/mechanical/vendor/homeracker"]
+	path = hardware/mechanical/vendor/homeracker
+	url = https://github.com/kellerlabs/homeracker
