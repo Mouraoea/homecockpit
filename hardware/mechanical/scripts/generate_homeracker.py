@@ -13,6 +13,7 @@ sys.path.insert(0, str(LIB_DIR))
 
 from openscad_env import homeracker_root  # noqa: E402
 from openscad_render import render_scad  # noqa: E402
+from stale_build_check import warn_if_build_spec_stale  # noqa: E402
 
 MECHANICAL_ROOT = Path(__file__).resolve().parent.parent
 CORE_PARTS = homeracker_root() / "models" / "core" / "parts"
@@ -74,6 +75,8 @@ def main() -> int:
 
     with spec_path.open(encoding="utf-8") as handle:
         build_spec = json.load(handle)
+
+    warn_if_build_spec_stale(build_spec, input_dir)
 
     assembly_scad = input_dir / "assembly.scad"
     if not assembly_scad.is_file():

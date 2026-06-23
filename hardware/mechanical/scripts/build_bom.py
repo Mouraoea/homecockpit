@@ -10,6 +10,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
+sys.path.insert(0, str(LIB_DIR))
+
+from stale_build_check import warn_if_build_spec_stale  # noqa: E402
+
 
 def build_bom(build_spec: dict) -> dict:
     parts = []
@@ -75,6 +80,8 @@ def main() -> int:
 
     with spec_path.open(encoding="utf-8") as handle:
         build_spec = json.load(handle)
+
+    warn_if_build_spec_stale(build_spec, input_dir)
 
     bom = build_bom(build_spec)
     bom_json = output_dir / "bom.json"
