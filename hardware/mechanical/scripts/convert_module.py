@@ -19,13 +19,13 @@ MECHANICAL_ROOT = Path(__file__).resolve().parent.parent
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Convert module YAML to HomeRacker build artifacts.")
-    parser.add_argument("--module", required=True, help="Module id from module_map.yaml")
+    parser.add_argument("--module", required=True, help="Module id from modules/*.yaml")
     parser.add_argument("--output", required=True, type=Path, help="Output directory")
     parser.add_argument(
         "--modules-dir",
         type=Path,
         default=MECHANICAL_ROOT / "modules",
-        help="Directory containing module_map.yaml",
+        help="Directory containing module YAML files and settings.yaml",
     )
     args = parser.parse_args()
 

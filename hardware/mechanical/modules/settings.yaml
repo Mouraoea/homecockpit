@@ -1,15 +1,17 @@
-# HomeRacker module registry for cockpit mechanical generation.
+# Shared mechanical generation settings (not a module definition).
 #
 # Axis convention (HR units, 1 unit = 15 mm):
 #   width  (+X) — front/back frame span
 #   depth  (+Y) — left/right frame span
 #   height (+Z) — vertical posts span
 #
+# Module presets are discovered automatically from *.yaml files in this folder,
+# excluding settings.yaml.
+#
 schema_version: "1"
 unit: hr
+print_limit_units: 16
 connector_policy:
   face_2d: "2D2W"
+  splice_inline: "1D2W"
   assembly_3d: "3D3W"
-modules:
-  module_radio:
-    file: module_radio.yaml
