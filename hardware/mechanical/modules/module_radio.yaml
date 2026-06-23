@@ -1,0 +1,13 @@
+id: module_radio
+description: Radio control module box (PoC frame)
+dimensions:
+  width: 15
+  depth: 8
+  height: 10
+faces:
+  front: { panel: none }
+  back: { panel: none }
+  left: { panel: none }
+  right: { panel: none }
+  top: { panel: none }
+  bottom: { panel: none }

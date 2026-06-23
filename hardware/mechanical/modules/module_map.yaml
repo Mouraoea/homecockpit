@@ -1,0 +1,15 @@
+# HomeRacker module registry for cockpit mechanical generation.
+#
+# Axis convention (HR units, 1 unit = 15 mm):
+#   width  (+X) — front/back frame span
+#   depth  (+Y) — left/right frame span
+#   height (+Z) — vertical posts span
+#
+schema_version: "1"
+unit: hr
+connector_policy:
+  face_2d: "2D2W"
+  assembly_3d: "3D3W"
+modules:
+  module_radio:
+    file: module_radio.yaml
