@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+
+from hr_support_split import split_support_units
 
 BASE_UNIT_MM = 15
+Axis = Literal["x", "y", "z"]
 
 
 @dataclass(frozen=True)
@@ -60,7 +63,6 @@ def _corner_xy(width: int, depth: int) -> list[tuple[float, float, str]]:
 
 
 # 3D3W connector orientations so arms align with frame edges at each corner.
-# Keys: corner tag (fl/fr/bl/br), layer (bottom/top).
 _CONNECTOR_ROTATIONS: dict[tuple[str, str], list[int]] = {
     ("fl", "bottom"): [0, 0, 0],
     ("fl", "top"): [0, 90, 0],
@@ -72,10 +74,16 @@ _CONNECTOR_ROTATIONS: dict[tuple[str, str], list[int]] = {
     ("br", "top"): [-90, 0, -180],
 }
 
-# Default support() length axis is +Y. Rotations to align beams with frame edges.
-_ROTATION_WIDTH_BEAM = [0, 0, 90]   # front/back spans along X
-_ROTATION_DEPTH_BEAM = [0, 0, 0]    # left/right spans along Y
+_ROTATION_WIDTH_BEAM = [0, 0, 90]
+_ROTATION_DEPTH_BEAM = [0, 0, 0]
 _ROTATION_VERTICAL_BEAM = [90, 0, 0]
+
+_SPLICE_CONNECTOR_ROTATION: dict[Axis, list[int]] = {
+    # 1D2W default arms are +Z / -Z; rotate to align with each beam axis.
+    "x": [0, 90, 0],
+    "y": [90, 0, 0],
+    "z": [0, 0, 0],
+}
 
 
 def _connector_rotation(corner: str, layer: str) -> list[int]:
@@ -83,6 +91,166 @@ def _connector_rotation(corner: str, layer: str) -> list[int]:
     if key not in _CONNECTOR_ROTATIONS:
         raise KeyError(f"No connector rotation for corner={corner} layer={layer}")
     return list(_CONNECTOR_ROTATIONS[key])
+
+
+def _splice_connector_rotation(axis: Axis) -> list[int]:
+    return list(_SPLICE_CONNECTOR_ROTATION[axis])
+
+
+def _beam_bounds(
+    axis: Axis,
+    width: int,
+    depth: int,
+    height: int,
+) -> tuple[float, float]:
+    """Return (lo, hi) world-coordinate bounds along `axis` for an interior frame beam."""
+    u = BASE_UNIT_MM
+    if axis == "x":
+        return (u, width * u - u)
+    if axis == "y":
+        return (u, depth * u - u)
+    if axis == "z":
+        return (u, height * u - u)
+    raise ValueError(f"Unknown axis: {axis}")
+
+
+def _world_position(
+    axis: Axis,
+    beam_lo: float,
+    anchor: tuple[float, float, float],
+    offset_units: float,
+) -> list[float]:
+    u = BASE_UNIT_MM
+    cx, cy, cz = anchor
+    coord = beam_lo + offset_units * u
+    if axis == "x":
+        return [coord, cy, cz]
+    if axis == "y":
+        return [cx, coord, cz]
+    return [cx, cy, coord]
+
+
+def _emit_support_run(
+    id_prefix: str,
+    total_units: int,
+    anchor: tuple[float, float, float],
+    rotation: list[int],
+    axis: Axis,
+    width: int,
+    depth: int,
+    height: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Emit support segment(s) and optional 1D2W inline splice connectors for one beam."""
+    segments = split_support_units(total_units)
+    beam_lo, beam_hi = _beam_bounds(axis, width, depth, height)
+
+    split_info: dict[str, Any] = {
+        "total_units": total_units,
+        "segments": segments,
+        "splice_connectors": max(0, len(segments) - 1),
+    }
+
+    if len(segments) == 1:
+        offset = total_units / 2
+        return (
+            [
+                {
+                    "id": id_prefix,
+                    "type": "support",
+                    "units": segments[0],
+                    "position": _world_position(axis, beam_lo, anchor, offset),
+                    "rotation": list(rotation),
+                }
+            ],
+            split_info,
+        )
+
+    instances: list[dict[str, Any]] = []
+    pos_units = 0.0
+    for index, segment_units in enumerate(segments):
+        center_offset = pos_units + segment_units / 2
+        instances.append(
+            {
+                "id": f"{id_prefix}_s{index}",
+                "type": "support",
+                "units": segment_units,
+                "position": _world_position(axis, beam_lo, anchor, center_offset),
+                "rotation": list(rotation),
+            }
+        )
+        pos_units += segment_units
+        if index < len(segments) - 1:
+            joint_offset = pos_units + 0.5
+            instances.append(
+                {
+                    "id": f"{id_prefix}_j{index}",
+                    "type": "connector",
+                    "dimensions": 1,
+                    "directions": 2,
+                    "position": _world_position(axis, beam_lo, anchor, joint_offset),
+                    "rotation": _splice_connector_rotation(axis),
+                }
+            )
+            pos_units += 1
+
+    return instances, split_info
+
+
+def _rollup_parts(instances: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    connector_3d3w = 0
+    connector_1d2w = 0
+    support_by_units: Counter[int] = Counter()
+    lockpin_units = 0
+
+    for inst in instances:
+        if inst["type"] == "connector":
+            if inst["dimensions"] == 3:
+                connector_3d3w += 1
+            elif inst["dimensions"] == 1 and inst["directions"] == 2:
+                connector_1d2w += 1
+        elif inst["type"] == "support":
+            units = inst["units"]
+            support_by_units[units] += 1
+            lockpin_units += units
+
+    parts: list[dict[str, Any]] = []
+    if connector_3d3w:
+        parts.append(
+            {
+                "type": "connector",
+                "sku": "HR-CONNECTOR-3D3W",
+                "dimensions": 3,
+                "directions": 3,
+                "quantity": connector_3d3w,
+            }
+        )
+    if connector_1d2w:
+        parts.append(
+            {
+                "type": "connector",
+                "sku": "HR-CONNECTOR-1D2W",
+                "dimensions": 1,
+                "directions": 2,
+                "quantity": connector_1d2w,
+            }
+        )
+    for units in sorted(support_by_units):
+        parts.append(
+            {
+                "type": "support",
+                "sku": f"HR-SUPPORT-{units}U",
+                "units": units,
+                "quantity": support_by_units[units],
+            }
+        )
+    parts.append(
+        {
+            "type": "lockpin",
+            "sku": "HR-LOCKPIN-STANDARD",
+            "quantity": lockpin_units,
+        }
+    )
+    return parts, lockpin_units
 
 
 def build_box_frame(dimensions: Dimensions) -> dict[str, Any]:
@@ -96,6 +264,7 @@ def build_box_frame(dimensions: Dimensions) -> dict[str, Any]:
     v_beam = face_edge_beam_units(h)
 
     instances: list[dict[str, Any]] = []
+    splits: dict[str, Any] = {}
 
     for x, y, tag in _corner_xy(w, d):
         instances.append(
@@ -118,116 +287,37 @@ def build_box_frame(dimensions: Dimensions) -> dict[str, Any]:
                 "rotation": _connector_rotation(tag, "top"),
             }
         )
-        instances.append(
-            {
-                "id": f"support_vertical_{tag}",
-                "type": "support",
-                "units": v_beam,
-                "position": [x, y, h * u / 2],
-                "rotation": list(_ROTATION_VERTICAL_BEAM),
-            }
+        run_instances, split_info = _emit_support_run(
+            f"support_vertical_{tag}",
+            v_beam,
+            (x, y, h * u / 2),
+            _ROTATION_VERTICAL_BEAM,
+            "z",
+            w,
+            d,
+            h,
         )
+        instances.extend(run_instances)
+        splits[f"support_vertical_{tag}"] = split_info
 
-    instances.extend(
-        [
-            {
-                "id": "support_bottom_front",
-                "type": "support",
-                "units": w_beam,
-                "position": [w * u / 2, u / 2, u / 2],
-                "rotation": list(_ROTATION_WIDTH_BEAM),
-            },
-            {
-                "id": "support_bottom_back",
-                "type": "support",
-                "units": w_beam,
-                "position": [w * u / 2, d * u - u / 2, u / 2],
-                "rotation": list(_ROTATION_WIDTH_BEAM),
-            },
-            {
-                "id": "support_bottom_left",
-                "type": "support",
-                "units": d_beam,
-                "position": [u / 2, d * u / 2, u / 2],
-                "rotation": list(_ROTATION_DEPTH_BEAM),
-            },
-            {
-                "id": "support_bottom_right",
-                "type": "support",
-                "units": d_beam,
-                "position": [w * u - u / 2, d * u / 2, u / 2],
-                "rotation": list(_ROTATION_DEPTH_BEAM),
-            },
-            {
-                "id": "support_top_front",
-                "type": "support",
-                "units": w_beam,
-                "position": [w * u / 2, u / 2, h * u - u / 2],
-                "rotation": list(_ROTATION_WIDTH_BEAM),
-            },
-            {
-                "id": "support_top_back",
-                "type": "support",
-                "units": w_beam,
-                "position": [w * u / 2, d * u - u / 2, h * u - u / 2],
-                "rotation": list(_ROTATION_WIDTH_BEAM),
-            },
-            {
-                "id": "support_top_left",
-                "type": "support",
-                "units": d_beam,
-                "position": [u / 2, d * u / 2, h * u - u / 2],
-                "rotation": list(_ROTATION_DEPTH_BEAM),
-            },
-            {
-                "id": "support_top_right",
-                "type": "support",
-                "units": d_beam,
-                "position": [w * u - u / 2, d * u / 2, h * u - u / 2],
-                "rotation": list(_ROTATION_DEPTH_BEAM),
-            },
-        ]
-    )
-
-    part_counts: Counter[str] = Counter()
-    connector_qty = 0
-    support_by_units: Counter[int] = Counter()
-    lockpin_units = 0
-
-    for inst in instances:
-        if inst["type"] == "connector":
-            connector_qty += 1
-            part_counts["HR-CONNECTOR-3D3W"] += 1
-        elif inst["type"] == "support":
-            units = inst["units"]
-            support_by_units[units] += 1
-            lockpin_units += units
-
-    parts: list[dict[str, Any]] = [
-        {
-            "type": "connector",
-            "sku": "HR-CONNECTOR-3D3W",
-            "dimensions": 3,
-            "directions": 3,
-            "quantity": connector_qty,
-        }
+    edge_runs = [
+        ("support_bottom_front", w_beam, (w * u / 2, u / 2, u / 2), _ROTATION_WIDTH_BEAM, "x"),
+        ("support_bottom_back", w_beam, (w * u / 2, d * u - u / 2, u / 2), _ROTATION_WIDTH_BEAM, "x"),
+        ("support_bottom_left", d_beam, (u / 2, d * u / 2, u / 2), _ROTATION_DEPTH_BEAM, "y"),
+        ("support_bottom_right", d_beam, (w * u - u / 2, d * u / 2, u / 2), _ROTATION_DEPTH_BEAM, "y"),
+        ("support_top_front", w_beam, (w * u / 2, u / 2, h * u - u / 2), _ROTATION_WIDTH_BEAM, "x"),
+        ("support_top_back", w_beam, (w * u / 2, d * u - u / 2, h * u - u / 2), _ROTATION_WIDTH_BEAM, "x"),
+        ("support_top_left", d_beam, (u / 2, d * u / 2, h * u - u / 2), _ROTATION_DEPTH_BEAM, "y"),
+        ("support_top_right", d_beam, (w * u - u / 2, d * u / 2, h * u - u / 2), _ROTATION_DEPTH_BEAM, "y"),
     ]
-    for units in sorted(support_by_units):
-        parts.append(
-            {
-                "type": "support",
-                "sku": f"HR-SUPPORT-{units}U",
-                "units": units,
-                "quantity": support_by_units[units],
-            }
+    for prefix, total, anchor, rot, axis in edge_runs:
+        run_instances, split_info = _emit_support_run(
+            prefix, total, anchor, rot, axis, w, d, h
         )
-    parts.append(
-        {
-            "type": "lockpin",
-            "sku": "HR-LOCKPIN-STANDARD",
-            "quantity": lockpin_units,
-        }
-    )
+        instances.extend(run_instances)
+        splits[prefix] = split_info
+
+    parts, lockpin_units = _rollup_parts(instances)
 
     return {
         "dimensions": {"width": w, "depth": d, "height": h},
@@ -242,6 +332,7 @@ def build_box_frame(dimensions: Dimensions) -> dict[str, Any]:
             "left": build_face_topology(d, h),
             "right": build_face_topology(d, h),
         },
+        "splits": splits,
         "parts": parts,
         "instances": instances,
         "lockpin_total": lockpin_units,

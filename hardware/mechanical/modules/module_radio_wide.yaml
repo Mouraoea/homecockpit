@@ -1,0 +1,13 @@
+id: module_radio_wide
+description: Wide radio module — exercises support splitting on width edges
+dimensions:
+  width: 40
+  depth: 8
+  height: 20
+faces:
+  front: { panel: none }
+  back: { panel: none }
+  left: { panel: none }
+  right: { panel: none }
+  top: { panel: none }
+  bottom: { panel: none }
