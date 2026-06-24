@@ -30,6 +30,11 @@ def build_bom(build_spec: dict) -> dict:
             entry["notes"] = "Print with optimal_orientation=true"
         elif part["type"] == "lockpin":
             entry["notes"] = "Print multiple; consider MakerWorld 100-pin plate"
+        elif part["type"] == "face":
+            entry["notes"] = (
+                f"Blank face {part['span_width_units']}x{part['span_height_units']} HR units; "
+                f"depth {part['depth_mm']} mm"
+            )
         parts.append(entry)
 
     return {

@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 
+from hr_faces import CORNER_CUTOUT, FACE_DEPTH_MM, build_faces
 from hr_frame import Dimensions, build_box_frame
 
 MECHANICAL_ROOT = Path(__file__).resolve().parent.parent
@@ -76,6 +77,7 @@ def module_to_build_spec(module_id: str, modules_dir: Path | None = None) -> dic
         height=int(dims["height"]),
     )
     frame = build_box_frame(dimensions)
+    face_instances, face_parts = build_faces(definition.get("faces", {}), dimensions)
     settings = load_settings(modules_dir)
 
     return {
@@ -85,11 +87,13 @@ def module_to_build_spec(module_id: str, modules_dir: Path | None = None) -> dic
         "dimensions": frame["dimensions"],
         "dimensions_mm": frame["dimensions_mm"],
         "faces": definition.get("faces", {}),
+        "face_depth_mm": FACE_DEPTH_MM,
+        "face_corner_cutout": CORNER_CUTOUT,
         "connector_policy": settings.get("connector_policy", {}),
         "face_topology": frame["face_topology"],
         "splits": frame["splits"],
-        "parts": frame["parts"],
-        "instances": frame["instances"],
+        "parts": frame["parts"] + face_parts,
+        "instances": frame["instances"] + face_instances,
         "lockpin_total": frame["lockpin_total"],
     }
 

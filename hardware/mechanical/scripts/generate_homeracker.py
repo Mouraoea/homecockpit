@@ -46,6 +46,22 @@ def render_parts(build_spec: dict, output_dir: Path) -> list[Path]:
             )
         elif part["type"] == "lockpin":
             render_scad(CORE_PARTS / "lockpin.scad", stl_path)
+        elif part["type"] == "face":
+            sx, sy, sz = part["size_mm"]
+            cut = part.get("corner_cutout", {})
+            render_scad(
+                LIB_DIR / "face_blank.scad",
+                stl_path,
+                defines={
+                    "size_x": sx,
+                    "size_y": sy,
+                    "size_z": sz,
+                    "span_u": part["span_width_units"],
+                    "span_v": part["span_height_units"],
+                    "cut_side": cut.get("side_mm", 30.1),
+                    "cut_width": cut.get("width_mm", 17.2),
+                },
+            )
         else:
             continue
 
