@@ -1,0 +1,7 @@
+id: display_2x_15_segments
+description: 2x15-segment display
+geometry:
+  type: rectangle
+  description: 2x15-segment display hole
+  width_mm: 25
+  height_mm: 21

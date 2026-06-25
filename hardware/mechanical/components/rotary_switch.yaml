@@ -1,0 +1,14 @@
+id: rotary_switch
+description: Panel rotary switch with anti-rotation tab
+geometry:
+  type: circle
+  description: Panel rotary switch hole
+  radius_mm: 4.75
+  mounts:
+    - type: rectangle
+      description: Anti-rotation slot 12mm toward panel left from barrel center
+      width_mm: 1.5
+      height_mm: 3
+      offset_mm: [-12, 0]
+      rotation_at_component_deg: 0
+      rotation_at_cutout_deg: 0

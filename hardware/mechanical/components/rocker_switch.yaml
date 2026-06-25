@@ -1,0 +1,7 @@
+id: rocker_switch
+description: Panel rocker switch with anti-rotation tab
+geometry:
+  type: rectangle
+  description: Panel rocker switch hole
+  width_mm: 13
+  height_mm: 30

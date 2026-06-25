@@ -1,6 +1,20 @@
 id: panel_1
 description: Panel 1 — used from module panel lists
-height: 4
+height: 5
 components:
   - id: potentiometer
     at_mm: [30, 30]
+  - id: rotary_switch
+    at_mm: [55, 30]
+  - id: encoder
+    at_mm: [80, 30]
+  - id: toggle_switch
+    at_mm: [105, 30]
+  - id: led
+    at_mm: [120, 30]
+  - id: rocker_switch
+    at_mm: [30, 55]
+  - id: display_2x_15_segments
+    at_mm: [54, 60]
+  - id: display_8x_8_segments
+    at_mm: [100, 60]

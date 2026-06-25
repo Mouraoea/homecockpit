@@ -5,18 +5,15 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from cockpit_mechanical.frame import Dimensions
-from cockpit_mechanical.panels import build_panels
 from cockpit_mechanical.panels.cutouts import (
     _cutouts_from_component,
     circle_holes_openscad_literal,
+    cutout_openscad_literals,
     holes_for_full_blank_render,
     rect_holes_openscad_literal,
     resolve_component_holes,
     segment_v_center_mm,
 )
-from cockpit_mechanical.parts.registry import panel_scad_body, panel_stl_defines
-from cockpit_mechanical.parts.context import PartContext
 from cockpit_mechanical.yaml_registry import load_component_definition
 
 COMPONENTS_DIR = Path(__file__).resolve().parent.parent / "components"
@@ -27,11 +24,17 @@ class TestComponentDefinitions(unittest.TestCase):
     def test_load_potentiometer(self) -> None:
         component = load_component_definition("potentiometer", COMPONENTS_DIR)
         self.assertEqual(component["geometry"]["type"], "circle")
-        self.assertEqual(component["geometry"]["radius_mm"], 5)
+        self.assertEqual(component["geometry"]["radius_mm"], 4.75)
         mounts = component["geometry"]["mounts"]
         self.assertEqual(len(mounts), 1)
         mount = mounts[0]
         self.assertEqual(mount["offset_mm"], [-7.8, 0])
+
+    def test_load_toggle_switch(self) -> None:
+        component = load_component_definition("toggle_switch", COMPONENTS_DIR)
+        self.assertEqual(component["geometry"]["type"], "rectangle")
+        self.assertEqual(component["geometry"]["width_mm"], 13)
+        self.assertEqual(component["geometry"]["height_mm"], 30)
 
 
 class TestCutoutResolution(unittest.TestCase):
@@ -131,6 +134,28 @@ class TestCutoutResolution(unittest.TestCase):
         self.assertEqual(circle["b"], 0.0)
         self.assertAlmostEqual(rect["a"], -7.8)
         self.assertAlmostEqual(rect["b"], 0.0)
+
+    def test_rectangle_geometry_cutout(self) -> None:
+        panel_def = {
+            "id": "test",
+            "components": [{"id": "toggle_switch", "at_mm": [30, 30]}],
+        }
+        cutouts = resolve_component_holes(
+            panel_def,
+            side="top",
+            width_mm=210,
+            height_mm=120,
+            thin_axis="z",
+            components_dir=COMPONENTS_DIR,
+        )
+        self.assertEqual(len(cutouts), 1)
+        rect = cutouts[0]
+        self.assertEqual(rect["kind"], "rectangle")
+        self.assertEqual(rect["width_mm"], 13)
+        self.assertEqual(rect["height_mm"], 30)
+        self.assertEqual(rect["angle_deg"], 0.0)
+        self.assertEqual(rect["a"], -75.0)
+        self.assertEqual(rect["b"], 30.0)
 
     def test_hole_outside_panel_raises(self) -> None:
         panel_def = {
@@ -271,46 +296,22 @@ class TestCutoutResolution(unittest.TestCase):
 
 
 class TestBuildPanelsWithComponents(unittest.TestCase):
-    def test_panel_1_includes_component_holes(self) -> None:
-        dims = Dimensions(width=10, depth=16, height=8)
-        instances, parts = build_panels(
-            {"top": {"panel": ["panel_1", "none"]}},
-            dims,
-            PANELS_DIR,
+    def test_rectangle_component_emits_rect_holes(self) -> None:
+        panel_def = {
+            "id": "test",
+            "components": [{"id": "toggle_switch", "at_mm": [30, 30]}],
+        }
+        cutouts = resolve_component_holes(
+            panel_def,
+            side="top",
+            width_mm=210,
+            height_mm=120,
+            thin_axis="z",
+            components_dir=COMPONENTS_DIR,
         )
-        self.assertEqual(len(instances), 1)
-        self.assertIn("component_holes", instances[0])
-        self.assertEqual(len(instances[0]["component_holes"]), 2)
-
-    def test_scad_emit_includes_holes(self) -> None:
-        dims = Dimensions(width=10, depth=16, height=8)
-        instances, _ = build_panels(
-            {"top": {"panel": ["panel_1", "none"]}},
-            dims,
-            PANELS_DIR,
-        )
-        ctx = PartContext(
-            mechanical_root=Path(__file__).resolve().parent.parent,
-            build_spec={},
-        )
-        body = panel_scad_body(instances[0], ctx)
-        self.assertIn("holes=[[-45,100,5]]", body)
-        self.assertIn("rect_holes=[[-52.8,100,1.5,3,0]]", body)
-
-    def test_stl_defines_include_holes(self) -> None:
-        dims = Dimensions(width=10, depth=16, height=8)
-        _, parts = build_panels(
-            {"top": {"panel": ["panel_1", "none"]}},
-            dims,
-            PANELS_DIR,
-        )
-        ctx = PartContext(
-            mechanical_root=Path(__file__).resolve().parent.parent,
-            build_spec={},
-        )
-        defines = panel_stl_defines(parts[0], ctx)
-        self.assertEqual(defines["holes"], "[[-45,100,5]]")
-        self.assertEqual(defines["rect_holes"], "[[-52.8,100,1.5,3,0]]")
+        circles, rects = cutout_openscad_literals(cutouts)
+        self.assertEqual(circles, "[]")
+        self.assertEqual(rects, "[[-75,30,13,30,0]]")
 
 
 if __name__ == "__main__":

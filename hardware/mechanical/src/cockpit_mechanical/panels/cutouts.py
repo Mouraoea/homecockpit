@@ -84,12 +84,60 @@ def _circle_from_geometry(geometry: dict[str, Any], component_id: str) -> float:
     if geometry.get("type") != "circle":
         raise ValueError(
             f"Component '{component_id}': unsupported geometry type "
-            f"'{geometry.get('type')}' (supported: circle)"
+            f"'{geometry.get('type')}' (supported: circle, rectangle)"
         )
     radius = float(geometry.get("radius_mm", 0))
     if radius <= 0:
         raise ValueError(f"Component '{component_id}': radius_mm must be > 0, got {radius}")
     return radius
+
+
+def _rectangle_dims_from_geometry(
+    geometry: dict[str, Any],
+    component_id: str,
+    *,
+    label: str,
+) -> tuple[float, float, float]:
+    if geometry.get("type") != "rectangle":
+        raise ValueError(
+            f"Component '{component_id}': unsupported geometry type "
+            f"'{geometry.get('type')}' (supported: circle, rectangle)"
+        )
+    width_mm = float(geometry.get("width_mm", 0))
+    height_mm = float(geometry.get("height_mm", 0))
+    if width_mm <= 0 or height_mm <= 0:
+        raise ValueError(
+            f"Component '{component_id}' {label}: width_mm and height_mm must be > 0"
+        )
+    rot_component, rot_cutout = _mount_rotations(geometry)
+    angle_deg = rot_component + rot_cutout
+    return width_mm, height_mm, angle_deg
+
+
+def _primary_rectangle_cutout(
+    geometry: dict[str, Any],
+    *,
+    component_id: str,
+    component_a: float,
+    component_b: float,
+    u_mm: float,
+    v_mm: float,
+) -> dict[str, Any]:
+    width_mm, height_mm, angle_deg = _rectangle_dims_from_geometry(
+        geometry,
+        component_id,
+        label="geometry",
+    )
+    return {
+        "kind": "rectangle",
+        "component_id": component_id,
+        "at_mm": [u_mm, v_mm],
+        "a": round(component_a, 3),
+        "b": round(component_b, 3),
+        "width_mm": width_mm,
+        "height_mm": height_mm,
+        "angle_deg": round(angle_deg, 3),
+    }
 
 
 def _mount_list(geometry: dict[str, Any], component_id: str) -> list[dict[str, Any]]:
@@ -299,54 +347,29 @@ def _mount_cutouts_from_geometry(
     return cutouts
 
 
-def _cutouts_from_component(
-    component: dict[str, Any],
+def _append_mount_cutouts(
+    cutouts: list[dict[str, Any]],
     *,
-    side: SideName,
+    geometry: dict[str, Any],
     component_id: str,
-    panel_id: str,
+    side: SideName,
+    component_a: float,
+    component_b: float,
     u_mm: float,
     v_mm: float,
+    panel_id: str,
     panel_width_mm: float,
     panel_height_mm: float,
-) -> list[dict[str, Any]]:
-    geometry = component["geometry"]
-    radius_mm = _circle_from_geometry(geometry, component_id)
-    _validate_circle_fits(
-        panel_id=panel_id,
-        component_id=component_id,
-        u_mm=u_mm,
-        v_mm=v_mm,
-        radius_mm=radius_mm,
-        width_mm=panel_width_mm,
-        height_mm=panel_height_mm,
-    )
-
-    component_a, component_b = panel_local_uv_to_centered(
-        side,
-        u_mm,
-        v_mm,
-        width_mm=panel_width_mm,
-        height_mm=panel_height_mm,
-    )
-    cutouts: list[dict[str, Any]] = [
-        {
-            "kind": "circle",
-            "component_id": component_id,
-            "at_mm": [u_mm, v_mm],
-            "a": round(component_a, 3),
-            "b": round(component_b, 3),
-            "radius_mm": radius_mm,
-        }
-    ]
-
-    for index, mount in enumerate(_mount_cutouts_from_geometry(
-        geometry,
-        component_id,
-        side=side,
-        component_a=component_a,
-        component_b=component_b,
-    )):
+) -> None:
+    for index, mount in enumerate(
+        _mount_cutouts_from_geometry(
+            geometry,
+            component_id,
+            side=side,
+            component_a=component_a,
+            component_b=component_b,
+        )
+    ):
         _validate_rectangle_fits(
             panel_id=panel_id,
             component_id=component_id,
@@ -360,6 +383,93 @@ def _cutouts_from_component(
             panel_height_mm=panel_height_mm,
         )
         cutouts.append({**mount, "component_id": component_id, "at_mm": [u_mm, v_mm]})
+
+
+def _cutouts_from_component(
+    component: dict[str, Any],
+    *,
+    side: SideName,
+    component_id: str,
+    panel_id: str,
+    u_mm: float,
+    v_mm: float,
+    panel_width_mm: float,
+    panel_height_mm: float,
+) -> list[dict[str, Any]]:
+    geometry = component["geometry"]
+    geom_type = geometry.get("type")
+
+    component_a, component_b = panel_local_uv_to_centered(
+        side,
+        u_mm,
+        v_mm,
+        width_mm=panel_width_mm,
+        height_mm=panel_height_mm,
+    )
+    cutouts: list[dict[str, Any]] = []
+
+    if geom_type == "circle":
+        radius_mm = _circle_from_geometry(geometry, component_id)
+        _validate_circle_fits(
+            panel_id=panel_id,
+            component_id=component_id,
+            u_mm=u_mm,
+            v_mm=v_mm,
+            radius_mm=radius_mm,
+            width_mm=panel_width_mm,
+            height_mm=panel_height_mm,
+        )
+        cutouts.append(
+            {
+                "kind": "circle",
+                "component_id": component_id,
+                "at_mm": [u_mm, v_mm],
+                "a": round(component_a, 3),
+                "b": round(component_b, 3),
+                "radius_mm": radius_mm,
+            }
+        )
+    elif geom_type == "rectangle":
+        primary = _primary_rectangle_cutout(
+            geometry,
+            component_id=component_id,
+            component_a=component_a,
+            component_b=component_b,
+            u_mm=u_mm,
+            v_mm=v_mm,
+        )
+        _validate_rectangle_fits(
+            panel_id=panel_id,
+            component_id=component_id,
+            mount_index=0,
+            rect_a=primary["a"],
+            rect_b=primary["b"],
+            width_mm=primary["width_mm"],
+            height_mm=primary["height_mm"],
+            angle_deg=primary["angle_deg"],
+            panel_width_mm=panel_width_mm,
+            panel_height_mm=panel_height_mm,
+        )
+        cutouts.append(primary)
+    else:
+        raise ValueError(
+            f"Component '{component_id}': unsupported geometry type "
+            f"'{geom_type}' (supported: circle, rectangle)"
+        )
+
+    _append_mount_cutouts(
+        cutouts,
+        geometry=geometry,
+        component_id=component_id,
+        side=side,
+        component_a=component_a,
+        component_b=component_b,
+        u_mm=u_mm,
+        v_mm=v_mm,
+        panel_id=panel_id,
+        panel_width_mm=panel_width_mm,
+        panel_height_mm=panel_height_mm,
+    )
 
     return cutouts
 

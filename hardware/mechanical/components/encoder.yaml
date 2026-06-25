@@ -1,0 +1,6 @@
+id: encoder
+description: Panel encoder barrel with anti-rotation tab
+geometry:
+  type: circle
+  description: Panel encoder barrel hole
+  radius_mm: 4

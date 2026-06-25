@@ -3,7 +3,7 @@ description: Panel potentiometer barrel with anti-rotation tab
 geometry:
   type: circle
   description: Panel potentiometer barrel hole
-  radius_mm: 5
+  radius_mm: 4.75
   mounts:
     - type: rectangle
       description: Anti-rotation slot 7.8mm toward panel left from barrel center

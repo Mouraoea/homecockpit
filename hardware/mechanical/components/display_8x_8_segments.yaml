@@ -1,0 +1,7 @@
+id: display_8x_8_segments
+description: 8x8-segment display
+geometry:
+  type: rectangle
+  description: 8x8-segment display hole
+  width_mm: 59
+  height_mm: 15

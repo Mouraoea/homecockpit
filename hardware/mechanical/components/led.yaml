@@ -1,0 +1,6 @@
+id: led
+description: Single-color LED
+geometry:
+  type: circle
+  description: Single-color LED hole
+  radius_mm: 2.5
