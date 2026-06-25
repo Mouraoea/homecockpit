@@ -9,6 +9,12 @@ from typing import Any
 from cockpit_mechanical.openscad.env import openscadpath_for_gui
 from cockpit_mechanical.parts.context import PartContext
 from cockpit_mechanical.parts.registry import handler_for
+from cockpit_mechanical.scad.assembly_colors import preview_color_for_instance
+from cockpit_mechanical.scad.debug_coords_emit import (
+    debug_frames_for_panel,
+    emit_debug_frame_lines,
+    normalize_debug_settings,
+)
 
 
 def _relative_scad_path(from_dir: Path, target: Path) -> str:
@@ -50,13 +56,23 @@ def _emit_instance_lines(inst: dict[str, Any], ctx: PartContext) -> list[str]:
     handler = handler_for(inst["type"])
     tx, ty, tz = inst["position"]
     rx, ry, rz = inst["rotation"]
+    body = handler.emit_instance_body(inst, ctx)
+    if not body:
+        return [f"    // {inst['id']} (no geometry)"]
+
+    color = preview_color_for_instance(inst, ctx.build_spec.get("assembly_preview"))
     lines = [
         f"    // {inst['id']}",
         f"    translate([{tx}, {ty}, {tz}])",
     ]
     if inst["rotation"] != [0, 0, 0]:
         lines.append(f"    rotate([{rx}, {ry}, {rz}])")
-    lines.append(f"    {handler.emit_instance_body(inst, ctx)}")
+    if color:
+        lines.append(f'    color("{color}") {{')
+        lines.append(f"      {body}")
+        lines.append("    }")
+    else:
+        lines.append(f"    {body}")
     return lines
 
 
@@ -83,6 +99,12 @@ def emit_assembly_scad(build_spec: dict[str, Any], output_dir: Path, mechanical_
     ]
     for include in _assembly_use_includes(instances, ctx, output_dir):
         lines.append(f"use <{include}>")
+
+    debug_settings = normalize_debug_settings(build_spec.get("assembly_preview"))
+    if debug_settings["enabled"]:
+        debug_lib = _relative_scad_path(output_dir, mechanical_root / "scad" / "debug_coords.scad")
+        lines.append(f'use <{debug_lib}>')
+
     lines.extend(
         [
             "",
@@ -95,6 +117,22 @@ def emit_assembly_scad(build_spec: dict[str, Any], output_dir: Path, mechanical_
 
     for inst in instances:
         lines.extend(_emit_instance_lines(inst, ctx))
+
+    if debug_settings["enabled"]:
+        debug_frames: list[dict[str, Any]] = []
+        for inst in instances:
+            if inst.get("type") != "panel":
+                continue
+            debug_frames.extend(debug_frames_for_panel(inst))
+        if debug_frames:
+            lines.append("    // Debug panel-local uv frames (% modifier, preview only)")
+            lines.extend(
+                emit_debug_frame_lines(
+                    debug_frames,
+                    axis_length_mm=debug_settings["axis_length_mm"],
+                    axis_radius_mm=debug_settings["axis_radius_mm"],
+                )
+            )
 
     lines.extend(
         [
