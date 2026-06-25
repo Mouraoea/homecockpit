@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cockpit-mechanical"
+version = "0.1.0"
+description = "HomeRacker mechanical module generation for modular-home-cockpit"
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6.0"]
+
+[project.scripts]
+cockpit-mechanical = "cockpit_mechanical.cli.build:main"
+cockpit-mechanical-convert = "cockpit_mechanical.cli.convert:main"
+cockpit-mechanical-render = "cockpit_mechanical.cli.render:main"
+cockpit-mechanical-bom = "cockpit_mechanical.cli.bom:main"
+cockpit-mechanical-manifest = "cockpit_mechanical.cli.manifest:main"
+cockpit-mechanical-open = "cockpit_mechanical.cli.open_assembly:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

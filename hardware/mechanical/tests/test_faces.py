@@ -2,24 +2,20 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
 from pathlib import Path
 
-LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
-sys.path.insert(0, str(LIB_DIR))
-
-from hr_faces import (  # noqa: E402
+from cockpit_mechanical.faces import (
+    CONNECTOR_OUTER_MM,
     CORNER_CUT_SIDE_MM,
     CORNER_CUT_WIDTH_MM,
-    CONNECTOR_OUTER_MM,
     FACE_DEPTH_MM,
     FaceHeightBudgetExceeded,
     build_faces,
     lockpin_hole_count,
     resolve_panel_stack,
 )
-from hr_frame import BASE_UNIT_MM, Dimensions  # noqa: E402
+from cockpit_mechanical.frame import BASE_UNIT_MM, Dimensions
 
 FACES_DIR = Path(__file__).resolve().parent.parent / "faces"
 
@@ -32,7 +28,6 @@ class TestFaceDepth(unittest.TestCase):
 
 class TestLockpinHoleCount(unittest.TestCase):
     def test_prototyping_front_face(self) -> None:
-        # 10x8 face: 2*(10-2) + 2*(8-2) = 16 + 12 = 28
         self.assertEqual(lockpin_hole_count(10, 8), 28)
 
     def test_minimum_span(self) -> None:

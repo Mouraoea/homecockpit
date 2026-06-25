@@ -16,16 +16,8 @@ import argparse
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent
-MECHANICAL_LIB = REPO_ROOT / "hardware" / "mechanical" / "lib"
-sys.path.insert(0, str(MECHANICAL_LIB))
-
-from build_pipeline import (  # noqa: E402
-    default_output_dir,
-    list_known_modules,
-    run_build_pipeline,
-    validate_module_id,
-)
+from cockpit_mechanical.paths import default_build_dir
+from cockpit_mechanical.pipeline import list_known_modules, run_build_pipeline, validate_module_id
 
 
 def main() -> int:
@@ -63,7 +55,7 @@ def main() -> int:
         print(exc, file=sys.stderr)
         return 1
 
-    output = (args.output or default_output_dir(args.module, REPO_ROOT)).resolve()
+    output = (args.output or default_build_dir(args.module)).resolve()
     print(f"Building {args.module} -> {output}")
     return run_build_pipeline(args.module, output, skip_render=args.skip_render)
 

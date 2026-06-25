@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: cockpit-mechanical
+Version: 0.1.0
+Summary: HomeRacker mechanical module generation for modular-home-cockpit
+Requires-Python: >=3.10
+Requires-Dist: PyYAML>=6.0

@@ -1,0 +1,7 @@
+[console_scripts]
+cockpit-mechanical = cockpit_mechanical.cli.build:main
+cockpit-mechanical-bom = cockpit_mechanical.cli.bom:main
+cockpit-mechanical-convert = cockpit_mechanical.cli.convert:main
+cockpit-mechanical-manifest = cockpit_mechanical.cli.manifest:main
+cockpit-mechanical-open = cockpit_mechanical.cli.open_assembly:main
+cockpit-mechanical-render = cockpit_mechanical.cli.render:main

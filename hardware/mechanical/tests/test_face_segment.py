@@ -3,26 +3,22 @@
 from __future__ import annotations
 
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
-sys.path.insert(0, str(LIB_DIR))
-
-from hr_face_convert import (  # noqa: E402
+from cockpit_mechanical.convert import (
     face_segment_to_spec,
-    load_face_segment_from_path,
+    load_face_definition_from_path,
     write_face_spec,
 )
-from hr_faces import (  # noqa: E402
+from cockpit_mechanical.faces import (
     build_face_segment,
     build_faces,
     face_blank_size_mm,
     validate_face_segment,
 )
-from hr_frame import Dimensions  # noqa: E402
+from cockpit_mechanical.frame import Dimensions
 
 FACES_DIR = Path(__file__).resolve().parent.parent / "faces"
 TOP_UPPER_YAML = FACES_DIR / "top_upper_5u.yaml"
@@ -91,7 +87,7 @@ class TestBuildFaceSegment(unittest.TestCase):
 class TestFaceConvert(unittest.TestCase):
     def test_yaml_round_trip(self) -> None:
         self.assertTrue(TOP_UPPER_YAML.is_file())
-        definition = load_face_segment_from_path(TOP_UPPER_YAML)
+        definition = load_face_definition_from_path(TOP_UPPER_YAML)
         spec = face_segment_to_spec(definition)
 
         self.assertEqual(spec["id"], "top_upper_5u")

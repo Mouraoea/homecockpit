@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
-LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
-sys.path.insert(0, str(LIB_DIR))
-
-from hr_support_split import (  # noqa: E402
+from cockpit_mechanical.frame import (
     MAX_PRINT_UNITS,
     segment_count,
     split_support_units,
