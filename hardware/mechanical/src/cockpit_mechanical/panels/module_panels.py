@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from cockpit_mechanical.panels.constants import CORNER_CUTOUT, PANEL_DEPTH_MM, SIDE_SPANS, SideName, ThinAxis
+from cockpit_mechanical.panels.cutouts import resolve_component_holes
 from cockpit_mechanical.panels.geometry import (
     panel_blank_size_mm,
     side_panel_geometry,
@@ -13,7 +14,8 @@ from cockpit_mechanical.panels.geometry import (
     lockpin_hole_count,
 )
 from cockpit_mechanical.panels.panel_dsl import resolve_panel_stack
-from cockpit_mechanical.frame import Dimensions
+from cockpit_mechanical.frame import BASE_UNIT_MM, Dimensions
+from cockpit_mechanical.yaml_registry import load_panel_definition
 
 
 def _segment_instance_and_part(
@@ -28,8 +30,10 @@ def _segment_instance_and_part(
     center: list[float],
     thin_axis: ThinAxis,
     instance_index: int,
+    component_holes: list[dict[str, Any]] | None = None,
     part_rollups: dict[tuple[str, int, int, int], dict[str, Any]],
 ) -> dict[str, Any]:
+    holes = component_holes or []
     instance = {
         "id": f"panel_{side_name}_{panel}_{instance_index}",
         "type": "panel",
@@ -47,6 +51,8 @@ def _segment_instance_and_part(
         "corner_cutout": CORNER_CUTOUT,
         "lockpin_holes": lockpin_hole_count(span_u, full_span_v),
     }
+    if holes:
+        instance["component_holes"] = holes
 
     key = (panel, span_u, seg_span_v, v_offset_units)
     if key not in part_rollups:
@@ -67,6 +73,8 @@ def _segment_instance_and_part(
             "lockpin_holes": lockpin_hole_count(span_u, full_span_v),
             "quantity": 0,
         }
+        if holes:
+            part_rollups[key]["component_holes"] = holes
     part_rollups[key]["quantity"] += 1
     return instance
 
@@ -105,6 +113,17 @@ def build_panels(
                 panels_dir=panels_dir,
             )
             for index, seg in enumerate(segments):
+                component_holes: list[dict[str, Any]] = []
+                if seg["panel"] != "blank":
+                    panel_def = load_panel_definition(seg["panel"], panels_dir)
+                    width_mm = span_u * BASE_UNIT_MM
+                    height_mm = seg["seg_span_v"] * BASE_UNIT_MM
+                    component_holes = resolve_component_holes(
+                        panel_def,
+                        width_mm=width_mm,
+                        height_mm=height_mm,
+                        thin_axis=thin_axis,
+                    )
                 instances.append(
                     _segment_instance_and_part(
                         side_name=side_name,
@@ -117,6 +136,7 @@ def build_panels(
                         center=center,
                         thin_axis=thin_axis,
                         instance_index=index,
+                        component_holes=component_holes,
                         part_rollups=part_rollups,
                     )
                 )

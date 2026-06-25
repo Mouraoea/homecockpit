@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from cockpit_mechanical.paths import PANELS_DIR, MODULES_DIR
+from cockpit_mechanical.paths import COMPONENTS_DIR, PANELS_DIR, MODULES_DIR
 
 SETTINGS_FILENAME = "settings.yaml"
 
@@ -99,5 +99,39 @@ def load_panel_definition_from_path(path: Path) -> dict[str, Any]:
     panel_id = definition.get("id")
     if not panel_id:
         raise ValueError(f"Panel file {path.name} is missing required field 'id'")
+
+    return definition
+
+
+def discover_component_specs(components_dir: Path | None = None) -> dict[str, Path]:
+    return _discover_yaml_files(components_dir or COMPONENTS_DIR)
+
+
+def list_known_components(components_dir: Path | None = None) -> list[str]:
+    return sorted(discover_component_specs(components_dir))
+
+
+def load_component_definition(
+    component_id: str,
+    components_dir: Path | None = None,
+) -> dict[str, Any]:
+    root = components_dir or COMPONENTS_DIR
+    specs = discover_component_specs(root)
+    if component_id not in specs:
+        raise KeyError(
+            f"Unknown component '{component_id}'. Known: {', '.join(sorted(specs))}"
+        )
+
+    spec_path = specs[component_id]
+    with spec_path.open(encoding="utf-8") as handle:
+        definition = yaml.safe_load(handle)
+
+    if definition.get("id") != component_id:
+        raise ValueError(
+            f"Component id mismatch: requested={component_id}, file={definition.get('id')}"
+        )
+
+    if "geometry" not in definition:
+        raise ValueError(f"Component '{component_id}' is missing required field 'geometry'")
 
     return definition

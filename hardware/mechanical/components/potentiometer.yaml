@@ -1,0 +1,5 @@
+id: potentiometer
+description: Standard panel potentiometer barrel cutout
+geometry:
+  type: circle
+  radius_mm: 5

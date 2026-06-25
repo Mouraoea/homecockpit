@@ -11,8 +11,6 @@ panels:
   right: { panel: none }
   top:
     panel:
-      - none: 5
       - panel_1
       - none
-      - panel_1
   bottom: { panel: none }

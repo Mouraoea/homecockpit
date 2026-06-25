@@ -2,6 +2,7 @@
 include <BOSL2/std.scad>
 include <../vendor/homeracker/models/core/lib/constants.scad>
 include <../vendor/homeracker/models/core/lib/lockpin.scad>
+include <panel_cutouts.scad>
 
 cut_side = 30.1;
 cut_width = 17.2;
@@ -10,6 +11,7 @@ size_y = 2.1;
 size_z = 120;
 span_u = 10;
 span_v = 8;
+holes = [];
 
 // Corner at (sx*hx, sz*hz) on the XZ face (thin axis Y).
 module _corner_cut_xz(hx, hy, hz, sx, sz, side, width) {
@@ -113,6 +115,7 @@ module panel_blank(
     span_v,
     cut_side = 30.1,
     cut_width = 17.2,
+    holes = [],
 ) {
     hx = size_x / 2;
     hy = size_y / 2;
@@ -125,17 +128,20 @@ module panel_blank(
             for (sx = [-1, 1], sz = [-1, 1])
                 _corner_cut_xz(hx, hy, hz, sx, sz, cut_side, cut_width);
             _lockpin_holes_y_thin(span_u, span_v, 2 * hy + eps);
+            component_holes_y(holes, 2 * hy + eps);
         } else if (size_x <= size_y + eps && size_x <= size_z + eps) {
             for (sy = [-1, 1], sz = [-1, 1])
                 _corner_cut_yz(hx, hy, hz, sy, sz, cut_side, cut_width);
             _lockpin_holes_x_thin(span_u, span_v, 2 * hx + eps);
+            component_holes_x(holes, 2 * hx + eps);
         } else {
             for (sx = [-1, 1], sy = [-1, 1])
                 _corner_cut_xy(hx, hy, hz, sx, sy, cut_side, cut_width);
             _lockpin_holes_z_thin(span_u, span_v, 2 * hz + eps);
+            component_holes_z(holes, 2 * hz + eps);
         }
     }
 }
 
 // Standalone part render (generate_homeracker.py passes -D overrides).
-panel_blank(size_x, size_y, size_z, span_u, span_v, cut_side, cut_width);
+panel_blank(size_x, size_y, size_z, span_u, span_v, cut_side, cut_width, holes);

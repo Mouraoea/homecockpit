@@ -13,6 +13,7 @@ full_span_v = 16;
 seg_span_v = 5;
 v_offset_units = 11;
 thin_axis = "z";
+holes = [];
 
 module _clip_segment_box(hx, hy, hz, full_span_v, seg_span_v, v_offset_units, thin_axis) {
     u = BASE_UNIT;
@@ -39,13 +40,23 @@ module panel_segment(
     cut_side = 30.1,
     cut_width = 17.2,
     thin_axis = "z",
+    holes = [],
 ) {
     hx = size_x / 2;
     hy = size_y / 2;
     hz = size_z / 2;
 
     intersection() {
-        panel_blank(size_x, size_y, size_z, span_u, full_span_v, cut_side, cut_width);
+        panel_blank(
+            size_x,
+            size_y,
+            size_z,
+            span_u,
+            full_span_v,
+            cut_side,
+            cut_width,
+            holes,
+        );
         _clip_segment_box(hx, hy, hz, full_span_v, seg_span_v, v_offset_units, thin_axis);
     }
 }
@@ -62,4 +73,5 @@ panel_segment(
     cut_side,
     cut_width,
     thin_axis,
+    holes,
 );

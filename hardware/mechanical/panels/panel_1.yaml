@@ -1,3 +1,6 @@
 id: panel_1
-description: Lower 5 HR units of a module side (used from module panel lists)
+description: Panel 1 — used from module panel lists
 height: 5
+components:
+  - id: potentiometer
+    at_mm: [75, 37.5]
