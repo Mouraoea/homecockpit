@@ -26,6 +26,10 @@ def normalize_panel_sides(sides: list[str]) -> list[SideName]:
 
 
 def _panel_instance_matches_part(inst: dict[str, Any], part: dict[str, Any]) -> bool:
+    if inst.get("side") != part.get("side"):
+        return False
+    if inst.get("thin_axis") != part.get("thin_axis"):
+        return False
     if inst.get("panel") != part.get("panel"):
         return False
     if inst["span_units"][0] != part.get("span_width_units"):
