@@ -1,6 +1,6 @@
 id: panel_1
 description: Panel 1 — used from module panel lists
-height: 5
+height: 4
 components:
   - id: potentiometer
-    at_mm: [75, 37.5]
+    at_mm: [30, 30]
