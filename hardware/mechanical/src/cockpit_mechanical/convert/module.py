@@ -60,6 +60,7 @@ def module_to_build_spec(
         "parts": frame["parts"] + panel_parts,
         "instances": frame["instances"] + panel_instances,
         "lockpin_total": frame["lockpin_total"],
+        "assembly_preview": settings.assembly_preview,
     }
 
 

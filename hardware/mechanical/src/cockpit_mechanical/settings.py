@@ -17,12 +17,14 @@ SETTINGS_FILENAME = "settings.yaml"
 class MechanicalSettings:
     print_limit_units: int = 16
     connector_policy: dict[str, str] = field(default_factory=dict)
+    assembly_preview: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> MechanicalSettings:
         return cls(
             print_limit_units=int(data.get("print_limit_units", 16)),
             connector_policy=dict(data.get("connector_policy") or {}),
+            assembly_preview=dict(data.get("assembly_preview") or {}),
         )
 
     def splice_inline_sku(self) -> str:

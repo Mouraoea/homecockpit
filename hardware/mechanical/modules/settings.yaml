@@ -15,3 +15,21 @@ connector_policy:
   face_2d: "2D2W"
   splice_inline: "1D2W"
   assembly_3d: "3D3W"
+
+# OpenSCAD assembly preview only (does not affect printable STLs).
+assembly_preview:
+  enabled: true
+  panel_color: DodgerBlue
+  frame_color: lightgray
+  # Optional per-side overrides (exterior plates when viewed from outside):
+  # panels_by_side:
+  #   front: DodgerBlue
+  #   back: RoyalBlue
+  #   left: SteelBlue
+  #   right: CornflowerBlue
+  #   top: Navy
+  #   bottom: LightSteelBlue
+  debug_coords:
+    enabled: false
+    axis_length_mm: 15
+    axis_radius_mm: 0.6
