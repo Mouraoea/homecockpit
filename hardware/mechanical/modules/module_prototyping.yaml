@@ -9,5 +9,10 @@ faces:
   back: { panel: none }
   left: { panel: none }
   right: { panel: none }
-  top: { panel: blank }
+  top:
+    panel:
+      - none: 5
+      - panel_1
+      - none
+      - panel_1
   bottom: { panel: none }

@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from hr_faces import CORNER_CUTOUT, FACE_DEPTH_MM, build_faces
+from hr_face_convert import FACES_DIR
 from hr_frame import Dimensions, build_box_frame
 
 MECHANICAL_ROOT = Path(__file__).resolve().parent.parent
@@ -77,7 +78,9 @@ def module_to_build_spec(module_id: str, modules_dir: Path | None = None) -> dic
         height=int(dims["height"]),
     )
     frame = build_box_frame(dimensions)
-    face_instances, face_parts = build_faces(definition.get("faces", {}), dimensions)
+    face_instances, face_parts = build_faces(
+        definition.get("faces", {}), dimensions, FACES_DIR
+    )
     settings = load_settings(modules_dir)
 
     return {

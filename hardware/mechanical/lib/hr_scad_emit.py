@@ -49,6 +49,10 @@ def _face_blank_path(ctx: EmitContext) -> Path:
     return ctx.mechanical_root / "lib" / "face_blank.scad"
 
 
+def _face_segment_path(ctx: EmitContext) -> Path:
+    return ctx.mechanical_root / "lib" / "face_segment.scad"
+
+
 def _emit_connector_body(inst: dict[str, Any], _ctx: EmitContext) -> str:
     return f'connector({inst["dimensions"]}, {inst["directions"]}, "none", false);'
 
@@ -64,6 +68,20 @@ def _emit_face_body(inst: dict[str, Any], ctx: EmitContext) -> str:
     side = cut.get("side_mm", defaults.get("side_mm", 30.1))
     width = cut.get("width_mm", defaults.get("width_mm", 17.2))
     span_u, span_v = inst["span_units"]
+
+    if inst.get("clip_segment"):
+        full_span_v = inst.get("full_span_v_units", span_v)
+        seg_span_v = inst["seg_span_v_units"]
+        v_offset = inst["v_offset_units"]
+        thin_axis = inst.get("thin_axis", "z")
+        return (
+            f"face_segment(size_x={sx}, size_y={sy}, size_z={sz}, "
+            f"span_u={span_u}, full_span_v={full_span_v}, "
+            f"seg_span_v={seg_span_v}, v_offset_units={v_offset}, "
+            f"cut_side={side}, cut_width={width}, "
+            f'thin_axis="{thin_axis}");'
+        )
+
     return (
         f"face_blank(size_x={sx}, size_y={sy}, size_z={sz}, "
         f"span_u={span_u}, span_v={span_v}, "
@@ -88,7 +106,21 @@ def _emitter_for(instance_type: str) -> InstanceTypeEmitter:
 def _assembly_use_includes(instances: list[dict[str, Any]], ctx: EmitContext) -> list[str]:
     seen: set[str] = set()
     includes: list[str] = []
+    face_needs_segment = any(
+        inst["type"] == "face" and inst.get("clip_segment") for inst in instances
+    )
     for inst in instances:
+        if inst["type"] == "face":
+            paths = [_face_blank_path(ctx)]
+            if face_needs_segment:
+                paths.append(_face_segment_path(ctx))
+            for path in paths:
+                key = str(path.resolve())
+                if key in seen:
+                    continue
+                seen.add(key)
+                includes.append(ctx.rel(path))
+            continue
         emitter = _emitter_for(inst["type"])
         if emitter.use_include is None:
             continue
@@ -162,5 +194,55 @@ def emit_assembly_scad(build_spec: dict[str, Any], output_dir: Path, mechanical_
     )
 
     path = output_dir / "assembly.scad"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def emit_face_segment_scad(
+    face_spec: dict[str, Any],
+    output_dir: Path,
+    mechanical_root: Path,
+) -> Path:
+    """Emit a standalone face_segment.scad for preview and STL rendering."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    ctx = EmitContext(mechanical_root=mechanical_root, output_dir=output_dir, build_spec=face_spec)
+    libpath = openscadpath_for_gui().replace("\\", "/")
+
+    sx, sy, sz = face_spec["size_mm"]
+    cut = face_spec.get("corner_cutout", {})
+    side = cut.get("side_mm", 30.1)
+    width = cut.get("width_mm", 17.2)
+    thin_axis = face_spec["thin_axis"]
+
+    segment_lib = ctx.rel(_face_segment_path(ctx))
+    lines = [
+        "// Auto-generated face segment",
+        f"// Face spec: {face_spec['id']}",
+        "//",
+        "// OpenSCAD GUI requires BOSL2 on OPENSCADPATH (HomeRacker + homeracker core libs).",
+        "//",
+        f"//   OPENSCADPATH = {libpath}",
+        "//",
+        "// Windows: run open_assembly.bat in this folder",
+        "// Or:    python hardware/mechanical/scripts/open_assembly.py <this-directory>",
+        "",
+        "include <BOSL2/std.scad>",
+        f"use <{segment_lib}>",
+        "",
+        "$fn = 64;",
+        "",
+        f"face_segment(",
+        f"  size_x={sx}, size_y={sy}, size_z={sz},",
+        f"  span_u={face_spec['span_u']},",
+        f"  full_span_v={face_spec['full_span_v']},",
+        f"  seg_span_v={face_spec['seg_span_v']},",
+        f"  v_offset_units={face_spec['v_offset_units']},",
+        f"  cut_side={side}, cut_width={width},",
+        f'  thin_axis="{thin_axis}",',
+        ");",
+        "",
+    ]
+
+    path = output_dir / "face_segment.scad"
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
