@@ -19,7 +19,7 @@ rect_holes = [];
 module _clip_segment_box(hx, hy, hz, full_span_v, seg_span_v, v_offset_units, thin_axis) {
     u = BASE_UNIT;
     seg_len = seg_span_v * u;
-    center_v = u * (v_offset_units + seg_span_v / 2 - full_span_v / 2);
+    center_v = u * (full_span_v / 2 - v_offset_units - seg_span_v / 2);
     eps = 1;
     if (thin_axis == "z") {
         translate([0, center_v, 0])

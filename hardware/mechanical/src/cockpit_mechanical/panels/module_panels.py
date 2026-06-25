@@ -31,7 +31,7 @@ def _segment_instance_and_part(
     thin_axis: ThinAxis,
     instance_index: int,
     component_holes: list[dict[str, Any]] | None = None,
-    part_rollups: dict[tuple[str, int, int, int], dict[str, Any]],
+    part_rollups: dict[tuple[SideName, str, int, int, int, int, ThinAxis], dict[str, Any]],
 ) -> dict[str, Any]:
     holes = component_holes or []
     instance = {
@@ -54,11 +54,12 @@ def _segment_instance_and_part(
     if holes:
         instance["component_holes"] = holes
 
-    key = (panel, span_u, seg_span_v, v_offset_units)
+    key = (side_name, panel, span_u, seg_span_v, v_offset_units, full_span_v, thin_axis)
     if key not in part_rollups:
         part_rollups[key] = {
             "type": "panel",
             "sku": panel_segment_sku(panel, span_u, seg_span_v, v_offset_units),
+            "side": side_name,
             "panel": panel,
             "span_width_units": span_u,
             "span_height_units": full_span_v,
@@ -85,7 +86,7 @@ def build_panels(
     panels_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     instances: list[dict[str, Any]] = []
-    part_rollups: dict[tuple[str, int, int, int], dict[str, Any]] = {}
+    part_rollups: dict[tuple[SideName, str, int, int, int, int, ThinAxis], dict[str, Any]] = {}
     panel_rollups: dict[tuple[str, int, int], dict[str, Any]] = {}
 
     for side_name, span_keys in SIDE_SPANS.items():
@@ -120,6 +121,7 @@ def build_panels(
                     height_mm = seg["seg_span_v"] * BASE_UNIT_MM
                     component_holes = resolve_component_holes(
                         panel_def,
+                        side=side_name,
                         width_mm=width_mm,
                         height_mm=height_mm,
                         thin_axis=thin_axis,

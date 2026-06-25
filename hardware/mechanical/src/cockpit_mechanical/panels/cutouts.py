@@ -6,16 +6,21 @@ import math
 from pathlib import Path
 from typing import Any, Literal
 
-from cockpit_mechanical.frame import BASE_UNIT_MM
-from cockpit_mechanical.panels.constants import ThinAxis
+from cockpit_mechanical.panels.constants import SideName, ThinAxis
+from cockpit_mechanical.panels.panel_coords import (
+    panel_local_uv_to_centered,
+    panel_uv_delta_to_centered_delta,
+    segment_center_b_mm,
+)
 from cockpit_mechanical.yaml_registry import load_component_definition
 
 CutoutKind = Literal["circle", "rectangle"]
 MountDirection = Literal["top", "bottom", "left", "right"]
 
-_DIRECTION_UNIT: dict[MountDirection, tuple[float, float]] = {
-    "top": (0.0, 1.0),
-    "bottom": (0.0, -1.0),
+# Legacy scalar offset_mm + direction, expressed in panel-local uv (u right, v down).
+_DIRECTION_UV: dict[MountDirection, tuple[float, float]] = {
+    "top": (0.0, -1.0),
+    "bottom": (0.0, 1.0),
     "left": (-1.0, 0.0),
     "right": (1.0, 0.0),
 }
@@ -42,27 +47,17 @@ def _parse_placement(raw: Any, *, panel_id: str) -> tuple[str, float, float]:
     if not isinstance(at_mm, (list, tuple)) or len(at_mm) != 2:
         raise ValueError(
             f"Panel '{panel_id}': component '{component_id}' requires "
-            f"'at_mm: [x_mm, y_mm]' from this panel's top-left corner"
+            f"'at_mm: [u_mm, v_mm]' from this panel's up-left corner "
+            f"(+u right, +v down)"
         )
 
-    x_mm, y_mm = float(at_mm[0]), float(at_mm[1])
-    if x_mm < 0 or y_mm < 0:
+    u_mm, v_mm = float(at_mm[0]), float(at_mm[1])
+    if u_mm < 0 or v_mm < 0:
         raise ValueError(
             f"Panel '{panel_id}': component '{component_id}' position must be non-negative, "
-            f"got [{x_mm}, {y_mm}]"
+            f"got [{u_mm}, {v_mm}]"
         )
-    return str(component_id), x_mm, y_mm
-
-
-def _top_left_to_centered(
-    x_mm: float,
-    y_mm: float,
-    *,
-    width_mm: float,
-    height_mm: float,
-) -> tuple[float, float]:
-    """Map cutout center from panel top-left coords to centered plate axes."""
-    return (-width_mm / 2 + x_mm, height_mm / 2 - y_mm)
+    return str(component_id), u_mm, v_mm
 
 
 def _rotate_around(
@@ -110,47 +105,46 @@ def _mount_list(geometry: dict[str, Any], component_id: str) -> list[dict[str, A
 
 def _mount_direction(mount: dict[str, Any], component_id: str, index: int) -> MountDirection:
     direction = str(mount.get("direction", "top")).lower()
-    if direction not in _DIRECTION_UNIT:
+    if direction not in _DIRECTION_UV:
         raise ValueError(
             f"Component '{component_id}' mount[{index}]: direction must be one of "
-            f"{', '.join(_DIRECTION_UNIT)}, got '{direction}'"
+            f"{', '.join(_DIRECTION_UV)}, got '{direction}'"
         )
     return direction  # type: ignore[return-value]
 
 
-def _mount_offset_mm(mount: dict[str, Any], component_id: str, index: int) -> tuple[float, float]:
-    """Return mount offset from component center in component-local mm (+x right, +y top)."""
+def _mount_offset_uv(mount: dict[str, Any], component_id: str, index: int) -> tuple[float, float]:
+    """Return mount offset from component center in panel-local uv (+u right, +v down)."""
     raw = mount.get("offset_mm")
     if raw is None:
         raise ValueError(
-            f"Component '{component_id}' mount[{index}]: requires offset_mm: [x_mm, y_mm]"
+            f"Component '{component_id}' mount[{index}]: requires offset_mm: [u_mm, v_mm]"
         )
 
     if isinstance(raw, (list, tuple)):
         if len(raw) != 2:
             raise ValueError(
-                f"Component '{component_id}' mount[{index}]: offset_mm must be [x_mm, y_mm]"
+                f"Component '{component_id}' mount[{index}]: offset_mm must be [u_mm, v_mm]"
             )
         return float(raw[0]), float(raw[1])
 
     if isinstance(raw, (int, float)):
         direction = _mount_direction(mount, component_id, index)
-        da, db = _DIRECTION_UNIT[direction]
+        du, dv = _DIRECTION_UV[direction]
         distance = float(raw)
         if distance < 0:
             raise ValueError(
                 f"Component '{component_id}' mount[{index}]: scalar offset_mm must be >= 0"
             )
-        return da * distance, db * distance
+        return du * distance, dv * distance
 
     raise ValueError(
-        f"Component '{component_id}' mount[{index}]: offset_mm must be [x_mm, y_mm] or a number "
+        f"Component '{component_id}' mount[{index}]: offset_mm must be [u_mm, v_mm] or a number "
         f"(legacy direction + distance)"
     )
 
 
 def _mount_rotations(mount: dict[str, Any]) -> tuple[float, float]:
-    """Return (rotation_at_component_deg, rotation_at_cutout_deg)."""
     rot_component = mount.get("rotation_at_component_deg")
     rot_cutout = mount.get("rotation_at_cutout_deg")
 
@@ -167,6 +161,7 @@ def _mount_rotations(mount: dict[str, Any]) -> tuple[float, float]:
 def _rectangle_mount_cutout(
     mount: dict[str, Any],
     *,
+    side: SideName,
     component_id: str,
     index: int,
     component_a: float,
@@ -185,12 +180,13 @@ def _rectangle_mount_cutout(
             f"Component '{component_id}' mount[{index}]: width_mm and height_mm must be > 0"
         )
 
-    local_dx, local_dy = _mount_offset_mm(mount, component_id, index)
+    du_mm, dv_mm = _mount_offset_uv(mount, component_id, index)
     rot_component_deg, rot_cutout_deg = _mount_rotations(mount)
 
+    delta_a, delta_b = panel_uv_delta_to_centered_delta(side, du_mm, dv_mm)
     offset_a, offset_b = _rotate_around(
-        local_dx,
-        local_dy,
+        delta_a,
+        delta_b,
         0.0,
         0.0,
         rot_component_deg,
@@ -208,7 +204,7 @@ def _rectangle_mount_cutout(
         "width_mm": width_mm,
         "height_mm": height_mm,
         "angle_deg": round(angle_deg, 3),
-        "offset_mm": [round(local_dx, 3), round(local_dy, 3)],
+        "offset_mm": [round(du_mm, 3), round(dv_mm, 3)],
         "rotation_at_component_deg": rot_component_deg,
         "rotation_at_cutout_deg": rot_cutout_deg,
     }
@@ -218,20 +214,20 @@ def _validate_circle_fits(
     *,
     panel_id: str,
     component_id: str,
-    x_mm: float,
-    y_mm: float,
+    u_mm: float,
+    v_mm: float,
     radius_mm: float,
     width_mm: float,
     height_mm: float,
 ) -> None:
-    if x_mm - radius_mm < 0 or x_mm + radius_mm > width_mm:
+    if u_mm - radius_mm < 0 or u_mm + radius_mm > width_mm:
         raise ValueError(
-            f"Panel '{panel_id}': component '{component_id}' hole at x={x_mm}mm "
+            f"Panel '{panel_id}': component '{component_id}' hole at u={u_mm}mm "
             f"(r={radius_mm}mm) exceeds panel width {width_mm}mm"
         )
-    if y_mm - radius_mm < 0 or y_mm + radius_mm > height_mm:
+    if v_mm - radius_mm < 0 or v_mm + radius_mm > height_mm:
         raise ValueError(
-            f"Panel '{panel_id}': component '{component_id}' hole at y={y_mm}mm "
+            f"Panel '{panel_id}': component '{component_id}' hole at v={v_mm}mm "
             f"(r={radius_mm}mm) exceeds panel height {height_mm}mm"
         )
 
@@ -279,6 +275,7 @@ def _mount_cutouts_from_geometry(
     geometry: dict[str, Any],
     component_id: str,
     *,
+    side: SideName,
     component_a: float,
     component_b: float,
 ) -> list[dict[str, Any]]:
@@ -292,6 +289,7 @@ def _mount_cutouts_from_geometry(
         cutouts.append(
             _rectangle_mount_cutout(
                 mount,
+                side=side,
                 component_id=component_id,
                 index=index,
                 component_a=component_a,
@@ -304,10 +302,11 @@ def _mount_cutouts_from_geometry(
 def _cutouts_from_component(
     component: dict[str, Any],
     *,
+    side: SideName,
     component_id: str,
     panel_id: str,
-    x_mm: float,
-    y_mm: float,
+    u_mm: float,
+    v_mm: float,
     panel_width_mm: float,
     panel_height_mm: float,
 ) -> list[dict[str, Any]]:
@@ -316,16 +315,17 @@ def _cutouts_from_component(
     _validate_circle_fits(
         panel_id=panel_id,
         component_id=component_id,
-        x_mm=x_mm,
-        y_mm=y_mm,
+        u_mm=u_mm,
+        v_mm=v_mm,
         radius_mm=radius_mm,
         width_mm=panel_width_mm,
         height_mm=panel_height_mm,
     )
 
-    component_a, component_b = _top_left_to_centered(
-        x_mm,
-        y_mm,
+    component_a, component_b = panel_local_uv_to_centered(
+        side,
+        u_mm,
+        v_mm,
         width_mm=panel_width_mm,
         height_mm=panel_height_mm,
     )
@@ -333,7 +333,7 @@ def _cutouts_from_component(
         {
             "kind": "circle",
             "component_id": component_id,
-            "at_mm": [x_mm, y_mm],
+            "at_mm": [u_mm, v_mm],
             "a": round(component_a, 3),
             "b": round(component_b, 3),
             "radius_mm": radius_mm,
@@ -343,6 +343,7 @@ def _cutouts_from_component(
     for index, mount in enumerate(_mount_cutouts_from_geometry(
         geometry,
         component_id,
+        side=side,
         component_a=component_a,
         component_b=component_b,
     )):
@@ -358,7 +359,7 @@ def _cutouts_from_component(
             panel_width_mm=panel_width_mm,
             panel_height_mm=panel_height_mm,
         )
-        cutouts.append({**mount, "component_id": component_id, "at_mm": [x_mm, y_mm]})
+        cutouts.append({**mount, "component_id": component_id, "at_mm": [u_mm, v_mm]})
 
     return cutouts
 
@@ -366,6 +367,7 @@ def _cutouts_from_component(
 def resolve_component_holes(
     panel_definition: dict[str, Any],
     *,
+    side: SideName,
     width_mm: float,
     height_mm: float,
     thin_axis: ThinAxis,
@@ -374,11 +376,9 @@ def resolve_component_holes(
     """Return cutout specs for a panel definition.
 
     Each entry uses centered plate coordinates (a, b). YAML ``at_mm`` is the
-    primary circle center measured from this panel's top-left corner. Component
-    ``mounts`` are positioned with ``offset_mm: [x, y]`` from that center in
-    component-local mm (+x right, +y toward panel top), optionally rotated around
-    the component center (``rotation_at_component_deg``) and around the cutout
-    center (``rotation_at_cutout_deg``).
+    component center in panel-local mm from the up-left corner (+u right, +v
+    down). Mount ``offset_mm`` uses the same panel-local frame relative to the
+    component center.
     """
     del thin_axis
     panel_id = str(panel_definition.get("id", "panel"))
@@ -388,15 +388,16 @@ def resolve_component_holes(
 
     cutouts: list[dict[str, Any]] = []
     for entry in placements:
-        component_id, x_mm, y_mm = _parse_placement(entry, panel_id=panel_id)
+        component_id, u_mm, v_mm = _parse_placement(entry, panel_id=panel_id)
         component = load_component_definition(component_id, components_dir)
         cutouts.extend(
             _cutouts_from_component(
                 component,
+                side=side,
                 component_id=component_id,
                 panel_id=panel_id,
-                x_mm=x_mm,
-                y_mm=y_mm,
+                u_mm=u_mm,
+                v_mm=v_mm,
                 panel_width_mm=width_mm,
                 panel_height_mm=height_mm,
             )
@@ -410,8 +411,12 @@ def segment_v_center_mm(
     seg_span_v_units: int,
     full_span_v_units: int,
 ) -> float:
-    """Centered plate coordinate of a segment band along the face v axis."""
-    return BASE_UNIT_MM * (v_offset_units + seg_span_v_units / 2 - full_span_v_units / 2)
+    """Centered plate b coordinate of a segment band (v_offset measured from face top)."""
+    return segment_center_b_mm(
+        v_offset_units=v_offset_units,
+        seg_span_v_units=seg_span_v_units,
+        full_span_v_units=full_span_v_units,
+    )
 
 
 def holes_for_full_blank_render(
@@ -426,13 +431,13 @@ def holes_for_full_blank_render(
     if not holes or not clip_segment:
         return holes
 
-    center_v = segment_v_center_mm(
+    segment_center_b = segment_center_b_mm(
         v_offset_units=v_offset_units,
         seg_span_v_units=seg_span_v_units,
         full_span_v_units=full_span_v_units,
     )
     return [
-        {**hole, "a": hole["a"], "b": round(hole["b"] + center_v, 3)}
+        {**hole, "a": hole["a"], "b": round(hole["b"] + segment_center_b, 3)}
         for hole in holes
     ]
 
