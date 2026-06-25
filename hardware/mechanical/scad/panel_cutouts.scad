@@ -2,12 +2,14 @@
 
 module _cut_circle_y(a, b, r, through) {
     translate([a, 0, b])
-        cylinder(h=through, r=r, center=true);
+        rotate([90, 0, 0])
+            cylinder(h=through, r=r, center=true);
 }
 
 module _cut_circle_x(a, b, r, through) {
     translate([0, a, b])
-        cylinder(h=through, r=r, center=true);
+        rotate([0, 90, 0])
+            cylinder(h=through, r=r, center=true);
 }
 
 module _cut_circle_z(a, b, r, through) {
