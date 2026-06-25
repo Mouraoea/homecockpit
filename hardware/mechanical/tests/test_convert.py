@@ -26,8 +26,8 @@ class TestModuleToBuildSpec(unittest.TestCase):
         self.assertIn("HR-PANEL-panel_1-10x5@0", skus)
 
         panel_instances = [inst for inst in spec["instances"] if inst["type"] == "panel"]
-        self.assertEqual(len(panel_instances), 1)
-        self.assertIn("component_holes", panel_instances[0])
+        self.assertEqual(len(panel_instances), 6)
+        self.assertTrue(all("component_holes" in inst for inst in panel_instances))
 
 
 class TestEmitAssemblyScad(unittest.TestCase):
@@ -38,6 +38,8 @@ class TestEmitAssemblyScad(unittest.TestCase):
             path = emit_assembly_scad(spec, out, MECHANICAL_ROOT)
             content = path.read_text(encoding="utf-8")
             self.assertIn("panel_segment(", content)
+            self.assertIn('color("DodgerBlue")', content)
+            self.assertIn('color("lightgray")', content)
             self.assertIn("module_prototyping_assembly()", content)
 
 
