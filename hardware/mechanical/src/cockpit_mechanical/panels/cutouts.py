@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Literal
 
@@ -9,7 +10,15 @@ from cockpit_mechanical.frame import BASE_UNIT_MM
 from cockpit_mechanical.panels.constants import ThinAxis
 from cockpit_mechanical.yaml_registry import load_component_definition
 
-HoleKind = Literal["circle"]
+CutoutKind = Literal["circle", "rectangle"]
+MountDirection = Literal["top", "bottom", "left", "right"]
+
+_DIRECTION_UNIT: dict[MountDirection, tuple[float, float]] = {
+    "top": (0.0, 1.0),
+    "bottom": (0.0, -1.0),
+    "left": (-1.0, 0.0),
+    "right": (1.0, 0.0),
+}
 
 
 def _parse_placement(raw: Any, *, panel_id: str) -> tuple[str, float, float]:
@@ -45,18 +54,6 @@ def _parse_placement(raw: Any, *, panel_id: str) -> tuple[str, float, float]:
     return str(component_id), x_mm, y_mm
 
 
-def _circle_hole_from_geometry(geometry: dict[str, Any], component_id: str) -> tuple[HoleKind, float]:
-    if geometry.get("type") != "circle":
-        raise ValueError(
-            f"Component '{component_id}': unsupported geometry type "
-            f"'{geometry.get('type')}' (supported: circle)"
-        )
-    radius = float(geometry.get("radius_mm", 0))
-    if radius <= 0:
-        raise ValueError(f"Component '{component_id}': radius_mm must be > 0, got {radius}")
-    return "circle", radius
-
-
 def _top_left_to_centered(
     x_mm: float,
     y_mm: float,
@@ -68,7 +65,156 @@ def _top_left_to_centered(
     return (-width_mm / 2 + x_mm, height_mm / 2 - y_mm)
 
 
-def _validate_fits(
+def _rotate_around(
+    point_a: float,
+    point_b: float,
+    center_a: float,
+    center_b: float,
+    angle_deg: float,
+) -> tuple[float, float]:
+    if angle_deg == 0:
+        return point_a, point_b
+    radians = math.radians(angle_deg)
+    cos_a = math.cos(radians)
+    sin_a = math.sin(radians)
+    da = point_a - center_a
+    db = point_b - center_b
+    return (
+        center_a + da * cos_a - db * sin_a,
+        center_b + da * sin_a + db * cos_a,
+    )
+
+
+def _circle_from_geometry(geometry: dict[str, Any], component_id: str) -> float:
+    if geometry.get("type") != "circle":
+        raise ValueError(
+            f"Component '{component_id}': unsupported geometry type "
+            f"'{geometry.get('type')}' (supported: circle)"
+        )
+    radius = float(geometry.get("radius_mm", 0))
+    if radius <= 0:
+        raise ValueError(f"Component '{component_id}': radius_mm must be > 0, got {radius}")
+    return radius
+
+
+def _mount_list(geometry: dict[str, Any], component_id: str) -> list[dict[str, Any]]:
+    if "mounts" in geometry:
+        mounts = geometry["mounts"]
+        if not isinstance(mounts, list):
+            raise ValueError(f"Component '{component_id}': mounts must be a list")
+        return mounts
+
+    legacy = geometry.get("mount")
+    return [legacy] if legacy else []
+
+
+def _mount_direction(mount: dict[str, Any], component_id: str, index: int) -> MountDirection:
+    direction = str(mount.get("direction", "top")).lower()
+    if direction not in _DIRECTION_UNIT:
+        raise ValueError(
+            f"Component '{component_id}' mount[{index}]: direction must be one of "
+            f"{', '.join(_DIRECTION_UNIT)}, got '{direction}'"
+        )
+    return direction  # type: ignore[return-value]
+
+
+def _mount_offset_mm(mount: dict[str, Any], component_id: str, index: int) -> tuple[float, float]:
+    """Return mount offset from component center in component-local mm (+x right, +y top)."""
+    raw = mount.get("offset_mm")
+    if raw is None:
+        raise ValueError(
+            f"Component '{component_id}' mount[{index}]: requires offset_mm: [x_mm, y_mm]"
+        )
+
+    if isinstance(raw, (list, tuple)):
+        if len(raw) != 2:
+            raise ValueError(
+                f"Component '{component_id}' mount[{index}]: offset_mm must be [x_mm, y_mm]"
+            )
+        return float(raw[0]), float(raw[1])
+
+    if isinstance(raw, (int, float)):
+        direction = _mount_direction(mount, component_id, index)
+        da, db = _DIRECTION_UNIT[direction]
+        distance = float(raw)
+        if distance < 0:
+            raise ValueError(
+                f"Component '{component_id}' mount[{index}]: scalar offset_mm must be >= 0"
+            )
+        return da * distance, db * distance
+
+    raise ValueError(
+        f"Component '{component_id}' mount[{index}]: offset_mm must be [x_mm, y_mm] or a number "
+        f"(legacy direction + distance)"
+    )
+
+
+def _mount_rotations(mount: dict[str, Any]) -> tuple[float, float]:
+    """Return (rotation_at_component_deg, rotation_at_cutout_deg)."""
+    rot_component = mount.get("rotation_at_component_deg")
+    rot_cutout = mount.get("rotation_at_cutout_deg")
+
+    if rot_component is None and "rotation_deg" in mount:
+        rot_component = mount["rotation_deg"]
+    if rot_component is None:
+        rot_component = 0
+    if rot_cutout is None:
+        rot_cutout = 0
+
+    return float(rot_component), float(rot_cutout)
+
+
+def _rectangle_mount_cutout(
+    mount: dict[str, Any],
+    *,
+    component_id: str,
+    index: int,
+    component_a: float,
+    component_b: float,
+) -> dict[str, Any]:
+    if mount.get("type") != "rectangle":
+        raise ValueError(
+            f"Component '{component_id}' mount[{index}]: unsupported type "
+            f"'{mount.get('type')}' (supported: rectangle)"
+        )
+
+    width_mm = float(mount.get("width_mm", 0))
+    height_mm = float(mount.get("height_mm", 0))
+    if width_mm <= 0 or height_mm <= 0:
+        raise ValueError(
+            f"Component '{component_id}' mount[{index}]: width_mm and height_mm must be > 0"
+        )
+
+    local_dx, local_dy = _mount_offset_mm(mount, component_id, index)
+    rot_component_deg, rot_cutout_deg = _mount_rotations(mount)
+
+    offset_a, offset_b = _rotate_around(
+        local_dx,
+        local_dy,
+        0.0,
+        0.0,
+        rot_component_deg,
+    )
+    cutout_a = component_a + offset_a
+    cutout_b = component_b + offset_b
+    angle_deg = rot_component_deg + rot_cutout_deg
+
+    return {
+        "kind": "rectangle",
+        "mount_index": index,
+        "description": mount.get("description"),
+        "a": round(cutout_a, 3),
+        "b": round(cutout_b, 3),
+        "width_mm": width_mm,
+        "height_mm": height_mm,
+        "angle_deg": round(angle_deg, 3),
+        "offset_mm": [round(local_dx, 3), round(local_dy, 3)],
+        "rotation_at_component_deg": rot_component_deg,
+        "rotation_at_cutout_deg": rot_cutout_deg,
+    }
+
+
+def _validate_circle_fits(
     *,
     panel_id: str,
     component_id: str,
@@ -90,6 +236,133 @@ def _validate_fits(
         )
 
 
+def _validate_rectangle_fits(
+    *,
+    panel_id: str,
+    component_id: str,
+    mount_index: int,
+    rect_a: float,
+    rect_b: float,
+    width_mm: float,
+    height_mm: float,
+    angle_deg: float,
+    panel_width_mm: float,
+    panel_height_mm: float,
+) -> None:
+    half_w = width_mm / 2
+    half_h = height_mm / 2
+    radians = math.radians(angle_deg)
+    cos_a = abs(math.cos(radians))
+    sin_a = abs(math.sin(radians))
+    extent_a = half_w * cos_a + half_h * sin_a
+    extent_b = half_w * sin_a + half_h * cos_a
+
+    min_a = -panel_width_mm / 2
+    max_a = panel_width_mm / 2
+    min_b = -panel_height_mm / 2
+    max_b = panel_height_mm / 2
+
+    label = f"{component_id}' mount[{mount_index}]"
+    if rect_a - extent_a < min_a or rect_a + extent_a > max_a:
+        raise ValueError(
+            f"Panel '{panel_id}': component '{label}' rectangle exceeds panel width "
+            f"{panel_width_mm}mm"
+        )
+    if rect_b - extent_b < min_b or rect_b + extent_b > max_b:
+        raise ValueError(
+            f"Panel '{panel_id}': component '{label}' rectangle exceeds panel height "
+            f"{panel_height_mm}mm"
+        )
+
+
+def _mount_cutouts_from_geometry(
+    geometry: dict[str, Any],
+    component_id: str,
+    *,
+    component_a: float,
+    component_b: float,
+) -> list[dict[str, Any]]:
+    cutouts: list[dict[str, Any]] = []
+    for index, mount in enumerate(_mount_list(geometry, component_id)):
+        if not isinstance(mount, dict):
+            raise ValueError(
+                f"Component '{component_id}' mount[{index}] must be a mapping, "
+                f"got {type(mount).__name__}"
+            )
+        cutouts.append(
+            _rectangle_mount_cutout(
+                mount,
+                component_id=component_id,
+                index=index,
+                component_a=component_a,
+                component_b=component_b,
+            )
+        )
+    return cutouts
+
+
+def _cutouts_from_component(
+    component: dict[str, Any],
+    *,
+    component_id: str,
+    panel_id: str,
+    x_mm: float,
+    y_mm: float,
+    panel_width_mm: float,
+    panel_height_mm: float,
+) -> list[dict[str, Any]]:
+    geometry = component["geometry"]
+    radius_mm = _circle_from_geometry(geometry, component_id)
+    _validate_circle_fits(
+        panel_id=panel_id,
+        component_id=component_id,
+        x_mm=x_mm,
+        y_mm=y_mm,
+        radius_mm=radius_mm,
+        width_mm=panel_width_mm,
+        height_mm=panel_height_mm,
+    )
+
+    component_a, component_b = _top_left_to_centered(
+        x_mm,
+        y_mm,
+        width_mm=panel_width_mm,
+        height_mm=panel_height_mm,
+    )
+    cutouts: list[dict[str, Any]] = [
+        {
+            "kind": "circle",
+            "component_id": component_id,
+            "at_mm": [x_mm, y_mm],
+            "a": round(component_a, 3),
+            "b": round(component_b, 3),
+            "radius_mm": radius_mm,
+        }
+    ]
+
+    for index, mount in enumerate(_mount_cutouts_from_geometry(
+        geometry,
+        component_id,
+        component_a=component_a,
+        component_b=component_b,
+    )):
+        _validate_rectangle_fits(
+            panel_id=panel_id,
+            component_id=component_id,
+            mount_index=mount.get("mount_index", index),
+            rect_a=mount["a"],
+            rect_b=mount["b"],
+            width_mm=mount["width_mm"],
+            height_mm=mount["height_mm"],
+            angle_deg=mount["angle_deg"],
+            panel_width_mm=panel_width_mm,
+            panel_height_mm=panel_height_mm,
+        )
+        cutouts.append({**mount, "component_id": component_id, "at_mm": [x_mm, y_mm]})
+
+    return cutouts
+
+
 def resolve_component_holes(
     panel_definition: dict[str, Any],
     *,
@@ -98,43 +371,37 @@ def resolve_component_holes(
     thin_axis: ThinAxis,
     components_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Return hole specs for a panel definition.
+    """Return cutout specs for a panel definition.
 
-    Each hole: {kind, a, b, radius_mm} in centered plate coordinates (a, b).
-  Positions in YAML are cutout centers measured from this panel's top-left corner.
+    Each entry uses centered plate coordinates (a, b). YAML ``at_mm`` is the
+    primary circle center measured from this panel's top-left corner. Component
+    ``mounts`` are positioned with ``offset_mm: [x, y]`` from that center in
+    component-local mm (+x right, +y toward panel top), optionally rotated around
+    the component center (``rotation_at_component_deg``) and around the cutout
+    center (``rotation_at_cutout_deg``).
     """
-    del thin_axis  # all hole kinds are circles; axis mapping is in SCAD
+    del thin_axis
     panel_id = str(panel_definition.get("id", "panel"))
     placements = panel_definition.get("components") or []
     if not placements:
         return []
 
-    holes: list[dict[str, Any]] = []
+    cutouts: list[dict[str, Any]] = []
     for entry in placements:
         component_id, x_mm, y_mm = _parse_placement(entry, panel_id=panel_id)
         component = load_component_definition(component_id, components_dir)
-        kind, radius_mm = _circle_hole_from_geometry(component["geometry"], component_id)
-        _validate_fits(
-            panel_id=panel_id,
-            component_id=component_id,
-            x_mm=x_mm,
-            y_mm=y_mm,
-            radius_mm=radius_mm,
-            width_mm=width_mm,
-            height_mm=height_mm,
+        cutouts.extend(
+            _cutouts_from_component(
+                component,
+                component_id=component_id,
+                panel_id=panel_id,
+                x_mm=x_mm,
+                y_mm=y_mm,
+                panel_width_mm=width_mm,
+                panel_height_mm=height_mm,
+            )
         )
-        a, b = _top_left_to_centered(x_mm, y_mm, width_mm=width_mm, height_mm=height_mm)
-        holes.append(
-            {
-                "kind": kind,
-                "component_id": component_id,
-                "at_mm": [x_mm, y_mm],
-                "a": round(a, 3),
-                "b": round(b, 3),
-                "radius_mm": radius_mm,
-            }
-        )
-    return holes
+    return cutouts
 
 
 def segment_v_center_mm(
@@ -155,12 +422,7 @@ def holes_for_full_blank_render(
     seg_span_v_units: int = 0,
     full_span_v_units: int = 0,
 ) -> list[dict[str, Any]]:
-    """Map panel-local hole coords onto the full face blank used by panel_segment.
-
-    YAML ``at_mm`` positions are relative to the panel segment's top-left corner.
-    ``panel_segment`` builds the full face then clips; hole b must be offset by the
-    segment band position on that face.
-    """
+    """Map panel-local cutout coords onto the full face blank used by panel_segment."""
     if not holes or not clip_segment:
         return holes
 
@@ -175,16 +437,43 @@ def holes_for_full_blank_render(
     ]
 
 
-def holes_openscad_literal(holes: list[dict[str, Any]]) -> str:
-    """OpenSCAD vector literal for panel_blank/panel_segment `holes` parameter."""
-    if not holes:
+def _fmt_num(value: float) -> str:
+    rounded = round(value, 3)
+    if rounded == int(rounded):
+        return str(int(rounded))
+    return str(rounded)
+
+
+def circle_holes_openscad_literal(holes: list[dict[str, Any]]) -> str:
+    circles = [hole for hole in holes if hole.get("kind") == "circle"]
+    if not circles:
         return "[]"
-
-    def _fmt(value: float) -> str:
-        rounded = round(value, 3)
-        if rounded == int(rounded):
-            return str(int(rounded))
-        return str(rounded)
-
-    parts = [f"[{_fmt(h['a'])},{_fmt(h['b'])},{_fmt(h['radius_mm'])}]" for h in holes]
+    parts = [
+        f"[{_fmt_num(h['a'])},{_fmt_num(h['b'])},{_fmt_num(h['radius_mm'])}]" for h in circles
+    ]
     return "[" + ", ".join(parts) + "]"
+
+
+def rect_holes_openscad_literal(holes: list[dict[str, Any]]) -> str:
+    rects = [hole for hole in holes if hole.get("kind") == "rectangle"]
+    if not rects:
+        return "[]"
+    parts = [
+        (
+            f"[{_fmt_num(h['a'])},{_fmt_num(h['b'])},"
+            f"{_fmt_num(h['width_mm'])},{_fmt_num(h['height_mm'])},"
+            f"{_fmt_num(h['angle_deg'])}]"
+        )
+        for h in rects
+    ]
+    return "[" + ", ".join(parts) + "]"
+
+
+def cutout_openscad_literals(holes: list[dict[str, Any]]) -> tuple[str, str]:
+    """Return OpenSCAD literals for circle holes and rectangle cutouts."""
+    return circle_holes_openscad_literal(holes), rect_holes_openscad_literal(holes)
+
+
+def holes_openscad_literal(holes: list[dict[str, Any]]) -> str:
+    """Backward-compatible alias for circle holes only."""
+    return circle_holes_openscad_literal(holes)

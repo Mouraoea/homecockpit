@@ -1,5 +1,14 @@
 id: potentiometer
-description: Standard panel potentiometer barrel cutout
+description: Panel potentiometer barrel with anti-rotation tab
 geometry:
   type: circle
+  description: Panel potentiometer barrel hole
   radius_mm: 5
+  mounts:
+    - type: rectangle
+      description: Anti-rotation slot 7.8mm toward panel left from barrel center
+      width_mm: 1.5
+      height_mm: 3
+      offset_mm: [7.8, 0]
+      rotation_at_component_deg: 0
+      rotation_at_cutout_deg: 0

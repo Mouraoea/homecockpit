@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from cockpit_mechanical.panels.constants import CORNER_CUT_SIDE_MM, CORNER_CUT_WIDTH_MM
-from cockpit_mechanical.panels.cutouts import holes_for_full_blank_render, holes_openscad_literal
+from cockpit_mechanical.panels.cutouts import (
+    cutout_openscad_literals,
+    holes_for_full_blank_render,
+)
 from cockpit_mechanical.parts.context import PartContext
 
 EmitBodyFn = Callable[[dict[str, Any], PartContext], str]
@@ -28,17 +31,17 @@ def panel_corner_values(
     return float(side), float(width)
 
 
-def _panel_holes_literal(panel: dict[str, Any]) -> str:
-    holes = panel.get("component_holes") or []
+def _panel_cutout_literals(panel: dict[str, Any]) -> tuple[str, str]:
+    cutouts = panel.get("component_holes") or []
     if panel.get("clip_segment"):
-        holes = holes_for_full_blank_render(
-            holes,
+        cutouts = holes_for_full_blank_render(
+            cutouts,
             clip_segment=True,
             v_offset_units=int(panel["v_offset_units"]),
             seg_span_v_units=int(panel["seg_span_v_units"]),
             full_span_v_units=int(panel.get("full_span_v_units", panel.get("span_height_units", 0))),
         )
-    return holes_openscad_literal(holes)
+    return cutout_openscad_literals(cutouts)
 
 
 def panel_scad_body(inst: dict[str, Any], ctx: PartContext) -> str:
@@ -46,7 +49,7 @@ def panel_scad_body(inst: dict[str, Any], ctx: PartContext) -> str:
     defaults = ctx.panel_corner_cutout_defaults()
     side, width = panel_corner_values(inst, defaults)
     span_u, span_v = inst["span_units"]
-    holes = _panel_holes_literal(inst)
+    holes, rect_holes = _panel_cutout_literals(inst)
 
     if inst.get("clip_segment"):
         full_span_v = inst.get("full_span_v_units", span_v)
@@ -58,13 +61,13 @@ def panel_scad_body(inst: dict[str, Any], ctx: PartContext) -> str:
             f"span_u={span_u}, full_span_v={full_span_v}, "
             f"seg_span_v={seg_span_v}, v_offset_units={v_offset}, "
             f"cut_side={side}, cut_width={width}, "
-            f'thin_axis="{thin_axis}", holes={holes});'
+            f'thin_axis="{thin_axis}", holes={holes}, rect_holes={rect_holes});'
         )
 
     return (
         f"panel_blank(size_x={sx}, size_y={sy}, size_z={sz}, "
         f"span_u={span_u}, span_v={span_v}, "
-        f"cut_side={side}, cut_width={width}, holes={holes});"
+        f"cut_side={side}, cut_width={width}, holes={holes}, rect_holes={rect_holes});"
     )
 
 
@@ -72,7 +75,7 @@ def panel_stl_defines(part: dict[str, Any], ctx: PartContext) -> dict[str, str |
     sx, sy, sz = part["size_mm"]
     defaults = ctx.panel_corner_cutout_defaults()
     side, width = panel_corner_values(part, defaults)
-    holes = _panel_holes_literal(part)
+    holes, rect_holes = _panel_cutout_literals(part)
 
     if part.get("clip_segment"):
         return {
@@ -87,6 +90,7 @@ def panel_stl_defines(part: dict[str, Any], ctx: PartContext) -> dict[str, str |
             "cut_width": width,
             "thin_axis": f'"{part["thin_axis"]}"',
             "holes": holes,
+            "rect_holes": rect_holes,
         }
 
     return {
@@ -98,6 +102,7 @@ def panel_stl_defines(part: dict[str, Any], ctx: PartContext) -> dict[str, str |
         "cut_side": side,
         "cut_width": width,
         "holes": holes,
+        "rect_holes": rect_holes,
     }
 
 
