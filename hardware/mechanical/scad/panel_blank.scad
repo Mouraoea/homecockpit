@@ -105,7 +105,7 @@ module _lockpin_holes_z_thin(span_u, span_v, through) {
         }
 }
 
-module face_blank(
+module panel_blank(
     size_x,
     size_y,
     size_z,
@@ -138,4 +138,4 @@ module face_blank(
 }
 
 // Standalone part render (generate_homeracker.py passes -D overrides).
-face_blank(size_x, size_y, size_z, span_u, span_v, cut_side, cut_width);
+panel_blank(size_x, size_y, size_z, span_u, span_v, cut_side, cut_width);

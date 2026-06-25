@@ -23,11 +23,11 @@ class TestModuleToBuildSpec(unittest.TestCase):
         skus = sorted(part["sku"] for part in spec["parts"])
         self.assertIn("HR-CONNECTOR-3D3W", skus)
         self.assertIn("HR-LOCKPIN-STANDARD", skus)
-        self.assertIn("HR-FACE-panel_1-10x5@5", skus)
-        self.assertIn("HR-FACE-panel_1-10x5@11", skus)
+        self.assertIn("HR-PANEL-panel_1-10x5@5", skus)
+        self.assertIn("HR-PANEL-panel_1-10x5@11", skus)
 
-        face_instances = [inst for inst in spec["instances"] if inst["type"] == "face"]
-        self.assertEqual(len(face_instances), 2)
+        panel_instances = [inst for inst in spec["instances"] if inst["type"] == "panel"]
+        self.assertEqual(len(panel_instances), 2)
 
 
 class TestEmitAssemblyScad(unittest.TestCase):
@@ -37,7 +37,7 @@ class TestEmitAssemblyScad(unittest.TestCase):
             out = Path(tmp)
             path = emit_assembly_scad(spec, out, MECHANICAL_ROOT)
             content = path.read_text(encoding="utf-8")
-            self.assertIn("face_segment(", content)
+            self.assertIn("panel_segment(", content)
             self.assertIn("module_prototyping_assembly()", content)
 
 

@@ -7,16 +7,16 @@ import json
 from pathlib import Path
 from typing import Any
 
-from cockpit_mechanical.faces import CORNER_CUTOUT, FACE_DEPTH_MM, build_faces
+from cockpit_mechanical.panels import CORNER_CUTOUT, PANEL_DEPTH_MM, build_panels
 from cockpit_mechanical.frame import Dimensions, build_box_frame
-from cockpit_mechanical.paths import FACES_DIR, MODULES_DIR
+from cockpit_mechanical.paths import PANELS_DIR, MODULES_DIR
 from cockpit_mechanical.settings import MechanicalSettings, load_settings
 from cockpit_mechanical.yaml_registry import load_module_definition
 
 
 def _source_fingerprint(definition: dict[str, Any]) -> str:
     payload = json.dumps(
-        {"dimensions": definition.get("dimensions"), "faces": definition.get("faces")},
+        {"dimensions": definition.get("dimensions"), "panels": definition.get("panels")},
         sort_keys=True,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
@@ -26,7 +26,7 @@ def module_to_build_spec(
     module_id: str,
     modules_dir: Path | None = None,
     *,
-    faces_dir: Path | None = None,
+    panels_dir: Path | None = None,
 ) -> dict[str, Any]:
     definition = load_module_definition(module_id, modules_dir)
     settings = load_settings(modules_dir)
@@ -37,10 +37,10 @@ def module_to_build_spec(
         height=int(dims["height"]),
     )
     frame = build_box_frame(dimensions, settings)
-    face_instances, face_parts = build_faces(
-        definition.get("faces", {}),
+    panel_instances, panel_parts = build_panels(
+        definition.get("panels", {}),
         dimensions,
-        faces_dir or FACES_DIR,
+        panels_dir or PANELS_DIR,
     )
 
     return {
@@ -49,16 +49,16 @@ def module_to_build_spec(
         "description": definition.get("description", ""),
         "dimensions": frame["dimensions"],
         "dimensions_mm": frame["dimensions_mm"],
-        "faces": definition.get("faces", {}),
-        "face_depth_mm": FACE_DEPTH_MM,
-        "face_corner_cutout": CORNER_CUTOUT,
+        "panels": definition.get("panels", {}),
+        "panel_depth_mm": PANEL_DEPTH_MM,
+        "panel_corner_cutout": CORNER_CUTOUT,
         "connector_policy": settings.connector_policy,
         "print_limit_units": settings.print_limit_units,
         "source_fingerprint": _source_fingerprint(definition),
-        "face_topology": frame["face_topology"],
+        "side_topology": frame["side_topology"],
         "splits": frame["splits"],
-        "parts": frame["parts"] + face_parts,
-        "instances": frame["instances"] + face_instances,
+        "parts": frame["parts"] + panel_parts,
+        "instances": frame["instances"] + panel_instances,
         "lockpin_total": frame["lockpin_total"],
     }
 

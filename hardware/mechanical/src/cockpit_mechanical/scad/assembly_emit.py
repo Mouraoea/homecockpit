@@ -19,14 +19,14 @@ def _relative_scad_path(from_dir: Path, target: Path) -> str:
 def _assembly_use_includes(instances: list[dict[str, Any]], ctx: PartContext, output_dir: Path) -> list[str]:
     seen: set[str] = set()
     includes: list[str] = []
-    face_needs_segment = any(
-        inst["type"] == "face" and inst.get("clip_segment") for inst in instances
+    panel_needs_segment = any(
+        inst["type"] == "panel" and inst.get("clip_segment") for inst in instances
     )
     for inst in instances:
-        if inst["type"] == "face":
-            paths = [ctx.face_blank_scad()]
-            if face_needs_segment:
-                paths.append(ctx.face_segment_scad())
+        if inst["type"] == "panel":
+            paths = [ctx.panel_blank_scad()]
+            if panel_needs_segment:
+                paths.append(ctx.panel_segment_scad())
             for path in paths:
                 key = str(path.resolve())
                 if key in seen:
@@ -111,25 +111,25 @@ def emit_assembly_scad(build_spec: dict[str, Any], output_dir: Path, mechanical_
     return path
 
 
-def emit_face_segment_scad(
-    face_spec: dict[str, Any],
+def emit_panel_segment_scad(
+    panel_spec: dict[str, Any],
     output_dir: Path,
     mechanical_root: Path,
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
-    ctx = PartContext(mechanical_root=mechanical_root, build_spec=face_spec, output_dir=output_dir)
+    ctx = PartContext(mechanical_root=mechanical_root, build_spec=panel_spec, output_dir=output_dir)
     libpath = openscadpath_for_gui().replace("\\", "/")
 
-    sx, sy, sz = face_spec["size_mm"]
-    cut = face_spec.get("corner_cutout", {})
+    sx, sy, sz = panel_spec["size_mm"]
+    cut = panel_spec.get("corner_cutout", {})
     side = cut.get("side_mm", 30.1)
     width = cut.get("width_mm", 17.2)
-    thin_axis = face_spec["thin_axis"]
+    thin_axis = panel_spec["thin_axis"]
 
-    segment_lib = _relative_scad_path(output_dir, ctx.face_segment_scad())
+    segment_lib = _relative_scad_path(output_dir, ctx.panel_segment_scad())
     lines = [
-        "// Auto-generated face segment",
-        f"// Face spec: {face_spec['id']}",
+        "// Auto-generated panel segment",
+        f"// Panel spec: {panel_spec['id']}",
         "//",
         "// OpenSCAD GUI requires BOSL2 on OPENSCADPATH (HomeRacker + homeracker core libs).",
         "//",
@@ -140,18 +140,18 @@ def emit_face_segment_scad(
         "",
         "$fn = 64;",
         "",
-        "face_segment(",
+        "panel_segment(",
         f"  size_x={sx}, size_y={sy}, size_z={sz},",
-        f"  span_u={face_spec['span_u']},",
-        f"  full_span_v={face_spec['full_span_v']},",
-        f"  seg_span_v={face_spec['seg_span_v']},",
-        f"  v_offset_units={face_spec['v_offset_units']},",
+        f"  span_u={panel_spec['span_u']},",
+        f"  full_span_v={panel_spec['full_span_v']},",
+        f"  seg_span_v={panel_spec['seg_span_v']},",
+        f"  v_offset_units={panel_spec['v_offset_units']},",
         f"  cut_side={side}, cut_width={width},",
         f'  thin_axis="{thin_axis}",',
         ");",
         "",
     ]
 
-    path = output_dir / "face_segment.scad"
+    path = output_dir / "panel_segment.scad"
     path.write_text("\n".join(lines), encoding="utf-8")
     return path

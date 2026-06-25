@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cockpit_mechanical.faces.constants import FaceName, SlotKind
-from cockpit_mechanical.faces.exceptions import FaceHeightBudgetExceeded
-from cockpit_mechanical.yaml_registry import load_face_definition
+from cockpit_mechanical.panels.constants import SideName, SlotKind
+from cockpit_mechanical.panels.exceptions import PanelHeightBudgetExceeded
+from cockpit_mechanical.yaml_registry import load_panel_definition
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,7 @@ class PanelSlot:
     height: int | None = None
 
 
-def parse_panel_slot(raw: Any, *, face: FaceName) -> PanelSlot:
+def parse_panel_slot(raw: Any, *, side: SideName) -> PanelSlot:
     if isinstance(raw, str):
         if raw in ("none", "blank"):
             return PanelSlot(kind=raw)
@@ -27,7 +27,7 @@ def parse_panel_slot(raw: Any, *, face: FaceName) -> PanelSlot:
     if isinstance(raw, dict):
         if len(raw) != 1:
             raise ValueError(
-                f"Face '{face}': panel entry must be a string or single-key mapping, got {raw!r}"
+                f"Side '{side}': panel entry must be a string or single-key mapping, got {raw!r}"
             )
         key, value = next(iter(raw.items()))
         key = str(key)
@@ -35,18 +35,18 @@ def parse_panel_slot(raw: Any, *, face: FaceName) -> PanelSlot:
             return PanelSlot(kind=key, height=int(value))
         if value is not None:
             raise ValueError(
-                f"Face '{face}': panel '{key}' does not accept an inline height "
+                f"Side '{side}': panel '{key}' does not accept an inline height "
                 f"(define height in {key}.yaml)"
             )
         return PanelSlot(kind="panel", panel_id=key)
 
     raise ValueError(
-        f"Face '{face}': panel entry must be a string or mapping, got {type(raw).__name__}"
+        f"Side '{side}': panel entry must be a string or mapping, got {type(raw).__name__}"
     )
 
 
-def _parse_panel_list(panel_list: list[Any], *, face: FaceName) -> list[PanelSlot]:
-    return [parse_panel_slot(entry, face=face) for entry in panel_list]
+def _parse_panel_list(panel_list: list[Any], *, side: SideName) -> list[PanelSlot]:
+    return [parse_panel_slot(entry, side=side) for entry in panel_list]
 
 
 def _is_separator_slot(slot: PanelSlot) -> bool:
@@ -68,19 +68,19 @@ def _panel_height(definition: dict[str, Any]) -> int:
     )
 
 
-def _panel_entry_height(entry: str, faces_dir: Path) -> int:
-    definition = load_face_definition(entry, faces_dir)
+def _panel_entry_height(entry: str, panels_dir: Path) -> int:
+    definition = load_panel_definition(entry, panels_dir)
     seg_span_v = _panel_height(definition)
     if seg_span_v <= 0:
         raise ValueError(f"Panel '{entry}' height must be > 0, got {seg_span_v}")
     return seg_span_v
 
 
-def _explicit_slot_height(slot: PanelSlot, faces_dir: Path) -> int:
+def _explicit_slot_height(slot: PanelSlot, panels_dir: Path) -> int:
     if slot.height is not None:
         return slot.height
     if slot.kind == "panel":
-        return _panel_entry_height(slot.panel_id, faces_dir)
+        return _panel_entry_height(slot.panel_id, panels_dir)
     return 0
 
 
@@ -100,41 +100,41 @@ def _append_segment(
     )
 
 
-def _validate_height_budget(*, face: FaceName, full_span_v: int, consumed: int) -> None:
+def _validate_height_budget(*, side: SideName, full_span_v: int, consumed: int) -> None:
     if consumed > full_span_v:
-        raise FaceHeightBudgetExceeded(
-            f"Face '{face}': total plate heights ({consumed}u) exceed "
-            f"face span ({full_span_v}u)"
+        raise PanelHeightBudgetExceeded(
+            f"Side '{side}': total plate heights ({consumed}u) exceed "
+            f"side span ({full_span_v}u)"
         )
 
 
 def _validate_sequential_budget(
     slots: list[PanelSlot],
     *,
-    face: FaceName,
+    side: SideName,
     full_span_v: int,
-    faces_dir: Path,
+    panels_dir: Path,
 ) -> None:
     explicit = 0
     for index, slot in enumerate(slots):
         if _is_trailing_fill_slot(slot, index, len(slots)):
             continue
-        explicit += _explicit_slot_height(slot, faces_dir)
-    _validate_height_budget(face=face, full_span_v=full_span_v, consumed=explicit)
+        explicit += _explicit_slot_height(slot, panels_dir)
+    _validate_height_budget(side=side, full_span_v=full_span_v, consumed=explicit)
 
 
 def _validate_split_budget(
     low_slots: list[PanelSlot],
     high_slots: list[PanelSlot],
     *,
-    face: FaceName,
+    side: SideName,
     full_span_v: int,
-    faces_dir: Path,
+    panels_dir: Path,
 ) -> None:
-    low_total = sum(_explicit_slot_height(slot, faces_dir) for slot in low_slots)
-    high_total = sum(_explicit_slot_height(slot, faces_dir) for slot in high_slots)
+    low_total = sum(_explicit_slot_height(slot, panels_dir) for slot in low_slots)
+    high_total = sum(_explicit_slot_height(slot, panels_dir) for slot in high_slots)
     _validate_height_budget(
-        face=face,
+        side=side,
         full_span_v=full_span_v,
         consumed=low_total + high_total,
     )
@@ -143,9 +143,9 @@ def _validate_split_budget(
 def _advance_low_slots(
     slots: list[PanelSlot],
     *,
-    face: FaceName,
+    side: SideName,
     full_span_v: int,
-    faces_dir: Path,
+    panels_dir: Path,
     segments: list[dict[str, Any]],
     start_offset: int,
 ) -> int:
@@ -154,11 +154,11 @@ def _advance_low_slots(
         if slot.kind == "none":
             if slot.height is None:
                 raise ValueError(
-                    f"Face '{face}': bare 'none' is only allowed as a middle separator "
+                    f"Side '{side}': bare 'none' is only allowed as a middle separator "
                     "or trailing fill (use 'none: <units>' for a sized gap)"
                 )
             _validate_height_budget(
-                face=face,
+                side=side,
                 full_span_v=full_span_v,
                 consumed=offset + slot.height,
             )
@@ -168,11 +168,11 @@ def _advance_low_slots(
         if slot.kind == "blank":
             if slot.height is None:
                 raise ValueError(
-                    f"Face '{face}': bare 'blank' is only allowed as a middle separator "
+                    f"Side '{side}': bare 'blank' is only allowed as a middle separator "
                     "or trailing fill (use 'blank: <units>' for a sized segment)"
                 )
             _validate_height_budget(
-                face=face,
+                side=side,
                 full_span_v=full_span_v,
                 consumed=offset + slot.height,
             )
@@ -185,9 +185,9 @@ def _advance_low_slots(
             offset += slot.height
             continue
 
-        height = _panel_entry_height(slot.panel_id, faces_dir)
+        height = _panel_entry_height(slot.panel_id, panels_dir)
         _validate_height_budget(
-            face=face,
+            side=side,
             full_span_v=full_span_v,
             consumed=offset + height,
         )
@@ -205,9 +205,9 @@ def _advance_low_slots(
 def _advance_high_slots(
     slots: list[PanelSlot],
     *,
-    face: FaceName,
+    side: SideName,
     full_span_v: int,
-    faces_dir: Path,
+    panels_dir: Path,
     segments: list[dict[str, Any]],
 ) -> int:
     offset = full_span_v
@@ -215,13 +215,13 @@ def _advance_high_slots(
         if slot.kind == "none":
             if slot.height is None:
                 raise ValueError(
-                    f"Face '{face}': bare 'none' is only allowed as a middle separator "
+                    f"Side '{side}': bare 'none' is only allowed as a middle separator "
                     "or trailing fill (use 'none: <units>' for a sized gap)"
                 )
             offset -= slot.height
             if offset < 0:
                 _validate_height_budget(
-                    face=face,
+                    side=side,
                     full_span_v=full_span_v,
                     consumed=full_span_v + (-offset),
                 )
@@ -230,13 +230,13 @@ def _advance_high_slots(
         if slot.kind == "blank":
             if slot.height is None:
                 raise ValueError(
-                    f"Face '{face}': bare 'blank' is only allowed as a middle separator "
+                    f"Side '{side}': bare 'blank' is only allowed as a middle separator "
                     "or trailing fill (use 'blank: <units>' for a sized segment)"
                 )
             offset -= slot.height
             if offset < 0:
                 _validate_height_budget(
-                    face=face,
+                    side=side,
                     full_span_v=full_span_v,
                     consumed=full_span_v + (-offset),
                 )
@@ -248,11 +248,11 @@ def _advance_high_slots(
             )
             continue
 
-        height = _panel_entry_height(slot.panel_id, faces_dir)
+        height = _panel_entry_height(slot.panel_id, panels_dir)
         offset -= height
         if offset < 0:
             _validate_height_budget(
-                face=face,
+                side=side,
                 full_span_v=full_span_v,
                 consumed=full_span_v + (-offset),
             )
@@ -276,9 +276,9 @@ def _is_split_layout(slots: list[PanelSlot]) -> bool:
 def _resolve_split_panel_stack(
     slots: list[PanelSlot],
     *,
-    face: FaceName,
+    side: SideName,
     full_span_v: int,
-    faces_dir: Path,
+    panels_dir: Path,
 ) -> list[dict[str, Any]]:
     separator_index = next(
         index for index, slot in enumerate(slots) if _is_separator_slot(slot)
@@ -290,31 +290,31 @@ def _resolve_split_panel_stack(
     _validate_split_budget(
         low_slots,
         high_slots,
-        face=face,
+        side=side,
         full_span_v=full_span_v,
-        faces_dir=faces_dir,
+        panels_dir=panels_dir,
     )
 
     segments: list[dict[str, Any]] = []
     low_end = _advance_low_slots(
         low_slots,
-        face=face,
+        side=side,
         full_span_v=full_span_v,
-        faces_dir=faces_dir,
+        panels_dir=panels_dir,
         segments=segments,
         start_offset=0,
     )
     high_start = _advance_high_slots(
         high_slots,
-        face=face,
+        side=side,
         full_span_v=full_span_v,
-        faces_dir=faces_dir,
+        panels_dir=panels_dir,
         segments=segments,
     )
 
     if low_end > high_start:
         raise ValueError(
-            f"Face '{face}': low panels ({low_end}u) overlap high panels "
+            f"Side '{side}': low panels ({low_end}u) overlap high panels "
             f"(from {high_start}u)"
         )
 
@@ -328,7 +328,7 @@ def _resolve_split_panel_stack(
                 v_offset_units=low_end,
             )
         elif separator.kind != "none":
-            raise ValueError(f"Face '{face}': unknown separator '{separator.kind}'")
+            raise ValueError(f"Side '{side}': unknown separator '{separator.kind}'")
 
     segments.sort(key=lambda seg: seg["v_offset_units"])
     return segments
@@ -337,15 +337,15 @@ def _resolve_split_panel_stack(
 def _resolve_sequential_panel_stack(
     slots: list[PanelSlot],
     *,
-    face: FaceName,
+    side: SideName,
     full_span_v: int,
-    faces_dir: Path,
+    panels_dir: Path,
 ) -> list[dict[str, Any]]:
     _validate_sequential_budget(
         slots,
-        face=face,
+        side=side,
         full_span_v=full_span_v,
-        faces_dir=faces_dir,
+        panels_dir=panels_dir,
     )
 
     segments: list[dict[str, Any]] = []
@@ -356,9 +356,9 @@ def _resolve_sequential_panel_stack(
     )
     offset = _advance_low_slots(
         work_slots,
-        face=face,
+        side=side,
         full_span_v=full_span_v,
-        faces_dir=faces_dir,
+        panels_dir=panels_dir,
         segments=segments,
         start_offset=0,
     )
@@ -367,7 +367,7 @@ def _resolve_sequential_panel_stack(
         trailing = slots[-1]
         if trailing.kind == "blank":
             if offset >= full_span_v:
-                raise ValueError(f"Face '{face}': 'blank' requested but face is already filled")
+                raise ValueError(f"Side '{side}': 'blank' requested but side is already filled")
             _append_segment(
                 segments,
                 panel="blank",
@@ -378,7 +378,7 @@ def _resolve_sequential_panel_stack(
 
     if offset != full_span_v:
         raise ValueError(
-            f"Face '{face}': panels cover {offset}u of {full_span_v}u "
+            f"Side '{side}': panels cover {offset}u of {full_span_v}u "
             "(add 'blank' to fill remainder or 'none' to leave open)"
         )
 
@@ -388,28 +388,28 @@ def _resolve_sequential_panel_stack(
 def resolve_panel_stack(
     panel_list: list[Any],
     *,
-    face: FaceName,
+    side: SideName,
     span_u: int,
     full_span_v: int,
-    faces_dir: Path,
+    panels_dir: Path,
 ) -> list[dict[str, Any]]:
     del span_u
     if not panel_list:
-        raise ValueError(f"Face '{face}' panel list is empty")
+        raise ValueError(f"Side '{side}' panel list is empty")
 
-    slots = _parse_panel_list(panel_list, face=face)
+    slots = _parse_panel_list(panel_list, side=side)
 
     if _is_split_layout(slots):
         return _resolve_split_panel_stack(
             slots,
-            face=face,
+            side=side,
             full_span_v=full_span_v,
-            faces_dir=faces_dir,
+            panels_dir=panels_dir,
         )
 
     return _resolve_sequential_panel_stack(
         slots,
-        face=face,
+        side=side,
         full_span_v=full_span_v,
-        faces_dir=faces_dir,
+        panels_dir=panels_dir,
     )

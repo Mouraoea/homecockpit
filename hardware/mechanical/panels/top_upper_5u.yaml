@@ -1,6 +1,6 @@
 id: top_upper_5u
-description: Upper 5 HR units of a top face segment (standalone build fixture)
-face: top
+description: Upper 5 HR units of a top panel segment (standalone build fixture)
+side: top
 span_u: 10
 full_span_v: 16
 segment:

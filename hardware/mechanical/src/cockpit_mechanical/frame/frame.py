@@ -37,13 +37,13 @@ class Dimensions:
         return self.height * BASE_UNIT_MM
 
 
-def face_edge_beam_units(span: int) -> int:
+def side_edge_beam_units(span: int) -> int:
     return span - 2
 
 
-def build_face_topology(face_width: int, face_height: int) -> dict[str, int]:
-    w_beam = face_edge_beam_units(face_width)
-    h_beam = face_edge_beam_units(face_height)
+def build_side_topology(side_width: int, side_height: int) -> dict[str, int]:
+    w_beam = side_edge_beam_units(side_width)
+    h_beam = side_edge_beam_units(side_height)
     return {
         "connector_2d2w": 4,
         f"support_{w_beam}u": 2,
@@ -261,9 +261,9 @@ def build_box_frame(
     w, d, h = dimensions.width, dimensions.depth, dimensions.height
     u = BASE_UNIT_MM
 
-    w_beam = face_edge_beam_units(w)
-    d_beam = face_edge_beam_units(d)
-    v_beam = face_edge_beam_units(h)
+    w_beam = side_edge_beam_units(w)
+    d_beam = side_edge_beam_units(d)
+    v_beam = side_edge_beam_units(h)
 
     instances: list[dict[str, Any]] = []
     splits: dict[str, Any] = {}
@@ -329,11 +329,11 @@ def build_box_frame(
             "depth": dimensions.depth_mm,
             "height": dimensions.height_mm,
         },
-        "face_topology": {
-            "front": build_face_topology(w, h),
-            "back": build_face_topology(w, h),
-            "left": build_face_topology(d, h),
-            "right": build_face_topology(d, h),
+        "side_topology": {
+            "front": build_side_topology(w, h),
+            "back": build_side_topology(w, h),
+            "left": build_side_topology(d, h),
+            "right": build_side_topology(d, h),
         },
         "splits": splits,
         "parts": parts,

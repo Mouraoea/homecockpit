@@ -4,7 +4,7 @@ dimensions:
   width: 10
   depth: 16
   height: 8
-faces:
+panels:
   front: { panel: none }
   back: { panel: none }
   left: { panel: none }

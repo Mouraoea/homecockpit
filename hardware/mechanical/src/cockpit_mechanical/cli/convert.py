@@ -7,7 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from cockpit_mechanical.faces import FaceHeightBudgetExceeded
+from cockpit_mechanical.panels import PanelHeightBudgetExceeded
 from cockpit_mechanical.paths import MODULES_DIR
 from cockpit_mechanical.pipeline import run_convert
 
@@ -26,7 +26,7 @@ def main() -> int:
 
     try:
         run_convert(args.module, args.output, args.modules_dir)
-    except FaceHeightBudgetExceeded as exc:
+    except PanelHeightBudgetExceeded as exc:
         print(f"WARNING: {exc}", file=sys.stderr)
         return 1
 

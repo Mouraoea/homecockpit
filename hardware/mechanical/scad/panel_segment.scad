@@ -1,7 +1,7 @@
 // Partial blank face: full face_blank geometry clipped to a span_v band.
 include <BOSL2/std.scad>
 include <../vendor/homeracker/models/core/lib/constants.scad>
-use <face_blank.scad>
+use <panel_blank.scad>
 
 cut_side = 30.1;
 cut_width = 17.2;
@@ -28,7 +28,7 @@ module _clip_segment_box(hx, hy, hz, full_span_v, seg_span_v, v_offset_units, th
     }
 }
 
-module face_segment(
+module panel_segment(
     size_x,
     size_y,
     size_z,
@@ -45,13 +45,13 @@ module face_segment(
     hz = size_z / 2;
 
     intersection() {
-        face_blank(size_x, size_y, size_z, span_u, full_span_v, cut_side, cut_width);
+        panel_blank(size_x, size_y, size_z, span_u, full_span_v, cut_side, cut_width);
         _clip_segment_box(hx, hy, hz, full_span_v, seg_span_v, v_offset_units, thin_axis);
     }
 }
 
 // Standalone part render (generate_face.py passes -D overrides).
-face_segment(
+panel_segment(
     size_x,
     size_y,
     size_z,

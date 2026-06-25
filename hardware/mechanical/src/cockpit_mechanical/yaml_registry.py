@@ -1,4 +1,4 @@
-"""Unified YAML discovery and loading for modules and face panels."""
+"""Unified YAML discovery and loading for modules and panel specs."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from cockpit_mechanical.paths import FACES_DIR, MODULES_DIR
+from cockpit_mechanical.paths import PANELS_DIR, MODULES_DIR
 
 SETTINGS_FILENAME = "settings.yaml"
 
@@ -64,40 +64,40 @@ def load_module_definition(module_id: str, modules_dir: Path | None = None) -> d
     return definition
 
 
-def discover_face_specs(faces_dir: Path | None = None) -> dict[str, Path]:
-    return _discover_yaml_files(faces_dir or FACES_DIR)
+def discover_panel_specs(panels_dir: Path | None = None) -> dict[str, Path]:
+    return _discover_yaml_files(panels_dir or PANELS_DIR)
 
 
-def list_known_face_specs(faces_dir: Path | None = None) -> list[str]:
-    return sorted(discover_face_specs(faces_dir))
+def list_known_panel_specs(panels_dir: Path | None = None) -> list[str]:
+    return sorted(discover_panel_specs(panels_dir))
 
 
-def load_face_definition(face_id: str, faces_dir: Path | None = None) -> dict[str, Any]:
-    root = faces_dir or FACES_DIR
-    specs = discover_face_specs(root)
-    if face_id not in specs:
-        raise KeyError(f"Unknown face spec '{face_id}'. Known: {', '.join(sorted(specs))}")
+def load_panel_definition(panel_id: str, panels_dir: Path | None = None) -> dict[str, Any]:
+    root = panels_dir or PANELS_DIR
+    specs = discover_panel_specs(root)
+    if panel_id not in specs:
+        raise KeyError(f"Unknown panel spec '{panel_id}'. Known: {', '.join(sorted(specs))}")
 
-    spec_path = specs[face_id]
+    spec_path = specs[panel_id]
     with spec_path.open(encoding="utf-8") as handle:
         definition = yaml.safe_load(handle)
 
-    if definition.get("id") != face_id:
-        raise ValueError(f"Face id mismatch: requested={face_id}, file={definition.get('id')}")
+    if definition.get("id") != panel_id:
+        raise ValueError(f"Panel id mismatch: requested={panel_id}, file={definition.get('id')}")
 
     return definition
 
 
-def load_face_definition_from_path(path: Path) -> dict[str, Any]:
+def load_panel_definition_from_path(path: Path) -> dict[str, Any]:
     path = path.resolve()
     if not path.is_file():
-        raise FileNotFoundError(f"Face spec not found: {path}")
+        raise FileNotFoundError(f"Panel spec not found: {path}")
 
     with path.open(encoding="utf-8") as handle:
         definition = yaml.safe_load(handle) or {}
 
-    face_id = definition.get("id")
-    if not face_id:
-        raise ValueError(f"Face file {path.name} is missing required field 'id'")
+    panel_id = definition.get("id")
+    if not panel_id:
+        raise ValueError(f"Panel file {path.name} is missing required field 'id'")
 
     return definition

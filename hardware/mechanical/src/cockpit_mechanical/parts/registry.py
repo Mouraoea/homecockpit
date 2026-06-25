@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cockpit_mechanical.faces.constants import CORNER_CUT_SIDE_MM, CORNER_CUT_WIDTH_MM
+from cockpit_mechanical.panels.constants import CORNER_CUT_SIDE_MM, CORNER_CUT_WIDTH_MM
 from cockpit_mechanical.parts.context import PartContext
 
 EmitBodyFn = Callable[[dict[str, Any], PartContext], str]
@@ -17,7 +17,7 @@ ScadPathFn = Callable[[dict[str, Any], PartContext], Path]
 BomExtrasFn = Callable[[dict[str, Any]], dict[str, Any]]
 
 
-def face_corner_values(
+def panel_corner_values(
     part: dict[str, Any],
     defaults: dict[str, Any],
 ) -> tuple[float, float]:
@@ -27,10 +27,10 @@ def face_corner_values(
     return float(side), float(width)
 
 
-def face_scad_body(inst: dict[str, Any], ctx: PartContext) -> str:
+def panel_scad_body(inst: dict[str, Any], ctx: PartContext) -> str:
     sx, sy, sz = inst["size_mm"]
-    defaults = ctx.face_corner_cutout_defaults()
-    side, width = face_corner_values(inst, defaults)
+    defaults = ctx.panel_corner_cutout_defaults()
+    side, width = panel_corner_values(inst, defaults)
     span_u, span_v = inst["span_units"]
 
     if inst.get("clip_segment"):
@@ -39,7 +39,7 @@ def face_scad_body(inst: dict[str, Any], ctx: PartContext) -> str:
         v_offset = inst["v_offset_units"]
         thin_axis = inst.get("thin_axis", "z")
         return (
-            f"face_segment(size_x={sx}, size_y={sy}, size_z={sz}, "
+            f"panel_segment(size_x={sx}, size_y={sy}, size_z={sz}, "
             f"span_u={span_u}, full_span_v={full_span_v}, "
             f"seg_span_v={seg_span_v}, v_offset_units={v_offset}, "
             f"cut_side={side}, cut_width={width}, "
@@ -47,16 +47,16 @@ def face_scad_body(inst: dict[str, Any], ctx: PartContext) -> str:
         )
 
     return (
-        f"face_blank(size_x={sx}, size_y={sy}, size_z={sz}, "
+        f"panel_blank(size_x={sx}, size_y={sy}, size_z={sz}, "
         f"span_u={span_u}, span_v={span_v}, "
         f"cut_side={side}, cut_width={width});"
     )
 
 
-def face_stl_defines(part: dict[str, Any], ctx: PartContext) -> dict[str, str | int | float | bool]:
+def panel_stl_defines(part: dict[str, Any], ctx: PartContext) -> dict[str, str | int | float | bool]:
     sx, sy, sz = part["size_mm"]
-    defaults = ctx.face_corner_cutout_defaults()
-    side, width = face_corner_values(part, defaults)
+    defaults = ctx.panel_corner_cutout_defaults()
+    side, width = panel_corner_values(part, defaults)
 
     if part.get("clip_segment"):
         return {
@@ -133,14 +133,14 @@ def _lockpin_scad(part: dict[str, Any], ctx: PartContext) -> Path:
     return ctx.homeracker_core_parts() / "lockpin.scad"
 
 
-def _face_scad(part: dict[str, Any], ctx: PartContext) -> Path:
+def _panel_scad(part: dict[str, Any], ctx: PartContext) -> Path:
     if part.get("clip_segment"):
-        return ctx.face_segment_scad()
-    return ctx.face_blank_scad()
+        return ctx.panel_segment_scad()
+    return ctx.panel_blank_scad()
 
 
-def _face_include(ctx: PartContext) -> Path:
-    return ctx.face_blank_scad()
+def _panel_include(ctx: PartContext) -> Path:
+    return ctx.panel_blank_scad()
 
 
 PART_HANDLERS: dict[str, PartTypeHandler] = {
@@ -169,15 +169,15 @@ PART_HANDLERS: dict[str, PartTypeHandler] = {
         },
         renders_stl=True,
     ),
-    "face": PartTypeHandler(
-        type_name="face",
-        emit_instance_body=face_scad_body,
-        resolve_use_include=_face_include,
-        build_stl_defines=face_stl_defines,
-        scad_path=_face_scad,
+    "panel": PartTypeHandler(
+        type_name="panel",
+        emit_instance_body=panel_scad_body,
+        resolve_use_include=_panel_include,
+        build_stl_defines=panel_stl_defines,
+        scad_path=_panel_scad,
         bom_entry_extras=lambda part: {
             "notes": (
-                f"Blank face {part['span_width_units']}x{part['span_height_units']} HR units; "
+                f"Blank panel {part['span_width_units']}x{part['span_height_units']} HR units; "
                 f"depth {part['depth_mm']} mm"
             )
         },

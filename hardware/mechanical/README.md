@@ -139,10 +139,10 @@ cockpit-mechanical-manifest --input build/mechanical/module_radio_wide/
 ## Module definitions
 
 - Shared settings: [`modules/settings.yaml`](modules/settings.yaml) (`print_limit_units`, connector policy)
-
 - Module presets: any `modules/*.yaml` except `settings.yaml` (must include top-level `id:`)
-
-- Examples: [`module_radio.yaml`](modules/module_radio.yaml), [`module_radio_wide.yaml`](modules/module_radio_wide.yaml)
+- Per-side panel layout: top-level `panels:` key on each module (maps `front`/`back`/`left`/`right`/`top`/`bottom` to panel fill specs)
+- Reusable panel segment presets: [`panels/*.yaml`](panels/) (referenced from module `panels` lists)
+- Examples: [`module_radio.yaml`](modules/module_radio.yaml), [`module_prototyping.yaml`](modules/module_prototyping.yaml)
 
 Frame topology follows C-B-C (connector-beam-connector) with **3D3W** corners.
 
@@ -199,11 +199,9 @@ python -m unittest discover -s hardware/mechanical/tests -v
 Library code lives in `src/cockpit_mechanical/`:
 
 ```python
-
 from cockpit_mechanical.convert import module_to_build_spec
-
+from cockpit_mechanical.panels import build_panels
 from cockpit_mechanical.pipeline import run_build_pipeline
-
 ```
 
 ## Axis convention

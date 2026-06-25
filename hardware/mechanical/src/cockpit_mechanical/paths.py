@@ -8,7 +8,7 @@ from pathlib import Path
 MECHANICAL_ROOT = Path(__file__).resolve().parent.parent.parent
 
 MODULES_DIR = MECHANICAL_ROOT / "modules"
-FACES_DIR = MECHANICAL_ROOT / "faces"
+PANELS_DIR = MECHANICAL_ROOT / "panels"
 SCAD_DIR = MECHANICAL_ROOT / "scad"
 HOMERACKER_ROOT = MECHANICAL_ROOT / "vendor" / "homeracker"
 

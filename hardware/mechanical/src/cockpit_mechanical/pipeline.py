@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cockpit_mechanical.bom import write_bom_artifacts
 from cockpit_mechanical.convert import module_to_build_spec, write_build_spec
-from cockpit_mechanical.faces import FaceHeightBudgetExceeded
+from cockpit_mechanical.panels import PanelHeightBudgetExceeded
 from cockpit_mechanical.manifest import write_manifest
 from cockpit_mechanical.openscad import emit_openscad_launchers
 from cockpit_mechanical.paths import MECHANICAL_ROOT, default_build_dir
@@ -66,7 +66,7 @@ def run_build_pipeline(
     try:
         print(f"\n>> convert {module_id}")
         run_convert(module_id, output_dir, modules_dir)
-    except FaceHeightBudgetExceeded as exc:
+    except PanelHeightBudgetExceeded as exc:
         print(f"WARNING: {exc}", file=__import__("sys").stderr)
         return 1
 
